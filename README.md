@@ -274,6 +274,31 @@ go build -o edit_file.exe ./tools/edit_file
 - `old: []` は内容を照合せず、指定行の直前に挿入します。先頭と空ファイルは 1、追記は最終行番号 + 1 です。ハッシュ照合は行いません。
 - 新しい行の区切りには元の最初の改行形式を使い、改行がなければ LF を使います。直接書き込むため、中断時に変更が一部だけ残る場合があります。
 
+## toolpipe
+
+標準入力を読むプログラムを外部ツールとして使えます。`--` の後に実行ファイルと固定引数を並べます。モデルが指定するのは文字列 `input` だけです。
+
+```powershell
+go build -o toolpipe.exe ./tools/toolpipe
+.\toolpipe.exe --name powershell -- pwsh -NoProfile -NonInteractive -Command - describe
+'{"input":"Write-Output 42\n"}' | .\toolpipe.exe -- pwsh -NoProfile -NonInteractive -Command - call
+```
+
+設定例では Python が標準入力からコードを受け取ります。`describe` と `call` は shakushi が末尾に追加します。
+
+```json
+{
+  "tools": [
+    ["./toolpipe.exe", "--name", "python", "--description", "Execute Python code.", "--cwd", "${configDir}/workspace", "--", "python", "-"]
+  ]
+}
+```
+
+- `--name` の既定値は `toolpipe` です。`--description` を省略すると実行ファイル名を使って説明を生成します。
+- 呼び出しごとにプログラムを直接起動し、`input` に改行を追加せずに渡して標準入力を閉じます。stdout、stderr、通常終了時の終了コードを引き継ぎます。
+- ページネーションはありません。shakushi は stdout と stderr をそれぞれ 64 KiB で切り詰めます。続きを得るために再実行すると副作用も繰り返されるため、必要な範囲だけを出力するようにしてください。
+- **`--cwd` は初期作業ディレクトリの指定です。アクセス範囲は制限しません。** 省略時は作業ディレクトリを継承します。シェルや Python を登録すると、モデルは実行ユーザーの権限で任意のコードを実行できます。タイムアウトや中断で toolpipe が停止しても、起動先のプロセスが残る場合があります。
+
 ## 外部ツール
 
 --tool を複数回指定できます。空白で区切り、シングルまたはダブルクォートで囲むと空白を保持します。バックスラッシュはそのまま渡します。シェル展開は行いません。

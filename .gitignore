@@ -5,6 +5,7 @@
 /list_directory
 /write_file
 /edit_file
+/toolpipe
 *.exe
 *.exe~
 *.test
