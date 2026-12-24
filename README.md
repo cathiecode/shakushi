@@ -17,6 +17,8 @@
 - そのままデプロイできます: `0 0 * * * shakushi --config daily.shakushiconf.json DAILY_TASK.md`
 - スレッドを切りたくなったら: `Ctrl-C ↑ Enter`。十分でしょう？
 - コンテナに詰めて実行: `shakushi`と設定ファイルをイメージに詰めて、環境変数とエントリーポイントを設定するだけです。
+- サブエージェントが欲しい: `toolpipe`経由で`shakushi`を渡してしまいましょう。ツールにはOPENAI_API_KEY環境変数が渡らないのでconfig経由で渡す必要があります。
+- サブエージェントやツールコールを並列化して効率化したい: こりゃあ完全に`opencode`でよいですね。
 
 ## 機能
 - 業界標準: Chat Completions互換APIに対応しています。ほとんど最小のサブセットで十分です。
