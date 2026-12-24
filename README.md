@@ -47,6 +47,34 @@ API 接続設定は JSON が環境変数より優先されます。
 
 各項目は省略できます。未知の項目はエラーになります。CLI の指定が優先され、`--tool` を指定すると設定のツール一覧を丸ごと置き換えます。各配列の先頭は実行ファイル、以降は固定引数です。起動時にツールが実行されるため、信頼できる設定だけを使用してください。
 
+## read_file
+
+付属の外部ツールをビルドし、PowerShell から単体で試せます。
+
+```powershell
+go build -o read_file.exe ./tools/read_file
+.\read_file.exe --root . describe
+'{"path":"README.md","offset":1,"limit":5}' | .\read_file.exe --root . call
+.\shakushi.exe --tool '.\read_file.exe --root ./tools/read_file' -c 'main.go を要約して'
+```
+
+`--root` は必須です。モデルはルートからの相対パス `path` と、任意の開始行 `offset`（1 始まり）、最大行数 `limit` を指定できます。通常ファイルのみを開き、読み取り対象の行が UTF-8 として不正な場合や NUL を含む場合はエラーになります。
+
+`--max-bytes` は行番号と改行を含む本文の上限です（既定 61440、指定範囲 1～65408）。続きがある場合は末尾に次の offset を表示します。1 行だけで上限を超える場合はエラーになります。開始行までの読み飛ばしや継続案内は上限に含みません。
+
+既定の名前は `read_file` で、説明文も組み込みです。同じ実行ファイルを複数登録する場合は `--name` で別名を付け、必要に応じて `--description` で用途を伝えます。
+
+```json
+{
+  "tools": [
+    ["./read_file.exe", "--root", "./src", "--name", "read_source", "--description", "ソースコードを読む"],
+    ["./read_file.exe", "--root", "./docs", "--name", "read_docs", "--description", "設計資料を読む"]
+  ]
+}
+```
+
+ルート内の設定ファイルや隠しファイルも読み取れます。API キーなどを置いていないディレクトリを指定してください。
+
 ## 外部ツール
 
 --tool を複数回指定できます。空白で区切り、シングルまたはダブルクォートで囲むと空白を保持します。バックスラッシュはそのまま渡します。シェル展開は行いません。

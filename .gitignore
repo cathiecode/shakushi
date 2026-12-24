@@ -1,6 +1,7 @@
 # Go build and test output
 /.cache/
 /shakushi
+/read_file
 *.exe
 *.test
 *.prof
