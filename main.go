@@ -59,8 +59,16 @@ func run() int {
 	a.contextSize = cfg.ContextSize
 	a.folding = cfg.foldConfig
 	a.summaryThreshold, a.summaryPrompt = cfg.SummaryThreshold, cfg.SummaryPrompt
-	if flag.NArg() != 0 || a.steps < 1 || cfg.Timeout < 1 || cfg.Timeout > int64((1<<63-1)/time.Second) {
-		return fail(2, errors.New("use -c for prompts and positive limits; see --help"))
+	const maxTimeoutSeconds = int64((1<<63 - 1) / time.Second)
+	switch {
+	case flag.NArg() != 0:
+		return fail(2, errors.New("unexpected positional argument; use -c \"prompt\" to pass a prompt"))
+	case a.steps < 1:
+		return fail(2, errors.New("--max-steps must be at least 1"))
+	case cfg.Timeout < 1:
+		return fail(2, errors.New("--tool-timeout must be at least 1 second"))
+	case cfg.Timeout > maxTimeoutSeconds:
+		return fail(2, fmt.Errorf("--tool-timeout must not exceed %d seconds", maxTimeoutSeconds))
 	}
 	a.timeout = time.Duration(cfg.Timeout) * time.Second
 	a.model = cfg.Model

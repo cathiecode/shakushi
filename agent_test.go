@@ -42,6 +42,21 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+func TestCLIValidation(t *testing.T) {
+	for _, tc := range []struct{ arg, want string }{
+		{"hello", "use -c"},
+		{"--max-steps=0", "--max-steps must be at least 1"},
+		{"--tool-timeout=-1", "--tool-timeout must be at least 1 second"},
+		{"--tool-timeout=9223372037", "--tool-timeout must not exceed 9223372036 seconds"},
+	} {
+		cmd := exec.Command(os.Args[0], "cli", tc.arg)
+		out, err := cmd.CombinedOutput()
+		if err == nil || cmd.ProcessState.ExitCode() != 2 || !strings.Contains(string(out), tc.want) {
+			t.Errorf("%s: got %q (%v)", tc.arg, out, err)
+		}
+	}
+}
+
 func TestCLI(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
