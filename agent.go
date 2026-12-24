@@ -14,22 +14,28 @@ import (
 
 type object = map[string]any
 type agent struct {
-	url, model, key string
-	tools           map[string]tool
-	defs            []object
-	history         []any
-	steps           int
-	timeout         time.Duration
-	verbose         bool
+	summaryThreshold float64
+	summaryPrompt    string
+	summaryCooldown  int
+	folding          foldConfig
+	url, model, key  string
+	tools            map[string]tool
+	defs             []object
+	history          []any
+	contextSize      int
+	bytesPerToken    float64
+	steps            int
+	timeout          time.Duration
+	verbose          bool
 }
 
 var errSteps = errors.New("maximum steps reached")
 var client = &http.Client{Timeout: 300 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
-func (a *agent) complete(ctx context.Context, messages []any) (json.RawMessage, error) {
+func (a *agent) complete(ctx context.Context, messages []any, defs []object, inputBytes int) (json.RawMessage, error) {
 	body := object{"model": a.model, "messages": messages}
-	if len(a.defs) > 0 {
-		body["tools"] = a.defs
+	if len(defs) > 0 {
+		body["tools"] = defs
 	}
 	data, err := json.Marshal(body)
 	if err != nil {
@@ -53,6 +59,9 @@ func (a *agent) complete(ctx context.Context, messages []any) (json.RawMessage, 
 		return nil, fmt.Errorf("API %s: %s", resp.Status, msg)
 	}
 	var result struct {
+		Usage struct {
+			PromptTokens int `json:"prompt_tokens"`
+		}
 		Choices []struct {
 			Message json.RawMessage
 			Finish  string `json:"finish_reason"`
@@ -64,6 +73,12 @@ func (a *agent) complete(ctx context.Context, messages []any) (json.RawMessage, 
 	if len(result.Choices) == 0 {
 		return nil, errors.New("API returned no choices")
 	}
+	if tokens := result.Usage.PromptTokens; tokens > 0 && inputBytes > 0 {
+		a.bytesPerToken = float64(inputBytes) / float64(tokens)
+		if a.verbose {
+			fmt.Fprintf(os.Stderr, "[usage] %d prompt tokens (%.2f bytes/token)\n", tokens, a.bytesPerToken)
+		}
+	}
 	choice := result.Choices[0]
 	if choice.Finish == "length" || choice.Finish == "content_filter" {
 		return nil, fmt.Errorf("incomplete response: %s", choice.Finish)
@@ -73,12 +88,24 @@ func (a *agent) complete(ctx context.Context, messages []any) (json.RawMessage, 
 
 func (a *agent) turn(ctx context.Context, prompt string) (string, error) {
 	// Commit only complete turns so interrupted tool calls cannot corrupt history.
-	messages := append(a.history, object{"role": "user", "content": prompt})
+	messages := append([]any(nil), a.history...)
+	messages = append(messages, object{"role": "user", "content": prompt})
 	for step := 1; step <= a.steps; step++ {
+		inputBytes := 0
+		if a.contextSize > 0 {
+			var err error
+			messages, inputBytes, err = a.compact(ctx, messages, &step)
+			if err != nil {
+				return "", err
+			}
+		}
 		if a.verbose {
 			fmt.Fprintf(os.Stderr, "[step %d] %s\n", step, a.model)
 		}
-		raw, err := a.complete(ctx, messages)
+		if a.summaryCooldown > 0 {
+			a.summaryCooldown--
+		}
+		raw, err := a.complete(ctx, messages, a.defs, inputBytes)
 		if err != nil {
 			return "", err
 		}

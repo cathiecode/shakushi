@@ -6,6 +6,7 @@
 /write_file
 /edit_file
 *.exe
+*.exe~
 *.test
 *.prof
 /coverage.out

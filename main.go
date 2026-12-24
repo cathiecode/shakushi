@@ -27,6 +27,7 @@ func run() int {
 	flag.Func("tool", "external tool with fixed arguments (repeatable)", func(s string) error { commands = append(commands, s); return nil })
 	path := flag.String("config", "", "JSON configuration file")
 	system := flag.String("system", "", "literal system prompt")
+	summaryPrompt := flag.String("summary-prompt", "", "literal prompt for automatic summaries")
 	flag.IntVar(&a.steps, "max-steps", 20, "maximum API requests per turn")
 	seconds := flag.Int64("tool-timeout", 60, "tool timeout in seconds")
 	flag.BoolVar(&a.verbose, "verbose", false, "log steps and tool names")
@@ -44,6 +45,8 @@ func run() int {
 		switch f.Name {
 		case "system":
 			cfg.System = *system
+		case "summary-prompt":
+			cfg.SummaryPrompt = *summaryPrompt
 		case "max-steps":
 			cfg.Steps = a.steps
 		case "tool-timeout":
@@ -53,6 +56,9 @@ func run() int {
 		}
 	})
 	a.steps, a.verbose = cfg.Steps, cfg.Verbose
+	a.contextSize = cfg.ContextSize
+	a.folding = cfg.foldConfig
+	a.summaryThreshold, a.summaryPrompt = cfg.SummaryThreshold, cfg.SummaryPrompt
 	if flag.NArg() != 0 || a.steps < 1 || cfg.Timeout < 1 || cfg.Timeout > int64((1<<63-1)/time.Second) {
 		return fail(2, errors.New("use -c for prompts and positive limits; see --help"))
 	}

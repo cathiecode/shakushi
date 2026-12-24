@@ -9,15 +9,29 @@ import (
 	"strings"
 )
 
+type foldConfig struct {
+	Threshold float64 `json:"fold_threshold"`
+	Target    float64 `json:"fold_target"`
+	KeepSteps int     `json:"keep_steps"`
+}
+
+func defaultFolding() foldConfig {
+	return foldConfig{Threshold: 0.6, Target: 0.4, KeepSteps: 2}
+}
+
 type config struct {
-	Model   string  `json:"model"`
-	BaseURL string  `json:"base_url"`
-	APIKey  *string `json:"api_key"`
-	System  string  `json:"system"`
-	Steps   int     `json:"max_steps"`
-	Timeout int64   `json:"tool_timeout"`
-	Verbose bool    `json:"verbose"`
-	Tools   []tool  `json:"tools"`
+	foldConfig
+	SummaryThreshold float64 `json:"summary_threshold"`
+	SummaryPrompt    string  `json:"summary_prompt"`
+	ContextSize      int     `json:"context_size"`
+	Model            string  `json:"model"`
+	BaseURL          string  `json:"base_url"`
+	APIKey           *string `json:"api_key"`
+	System           string  `json:"system"`
+	Steps            int     `json:"max_steps"`
+	Timeout          int64   `json:"tool_timeout"`
+	Verbose          bool    `json:"verbose"`
+	Tools            []tool  `json:"tools"`
 }
 
 func loadConfig(path string, commands []string) (config, error) {
@@ -25,7 +39,7 @@ func loadConfig(path string, commands []string) (config, error) {
 	if envBase == "" {
 		envBase = "https://api.openai.com/v1"
 	}
-	cfg := config{Steps: 20, Timeout: 60, Model: os.Getenv("OPENAI_MODEL"), BaseURL: envBase}
+	cfg := config{foldConfig: defaultFolding(), SummaryThreshold: 0.8, Steps: 20, Timeout: 60, Model: os.Getenv("OPENAI_MODEL"), BaseURL: envBase}
 	if path != "" {
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -43,6 +57,18 @@ func loadConfig(path string, commands []string) (config, error) {
 		if dec.Decode(new(any)) != io.EOF {
 			return cfg, fmt.Errorf("%s: unexpected trailing data", path)
 		}
+	}
+	if cfg.ContextSize < 0 {
+		return cfg, fmt.Errorf("context_size must be non-negative")
+	}
+	if cfg.Target < 0 || cfg.Target >= cfg.Threshold || cfg.Threshold > 1 {
+		return cfg, fmt.Errorf("expected 0 <= fold_target < fold_threshold <= 1")
+	}
+	if cfg.KeepSteps < 0 {
+		return cfg, fmt.Errorf("keep_steps must be non-negative")
+	}
+	if cfg.SummaryThreshold != 0 && (cfg.SummaryThreshold < cfg.Threshold || cfg.SummaryThreshold > 1) {
+		return cfg, fmt.Errorf("expected summary_threshold = 0 or fold_threshold <= summary_threshold <= 1")
 	}
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
 	if cfg.APIKey == nil && cfg.BaseURL == envBase {
