@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -44,7 +45,6 @@ func TestMain(m *testing.M) {
 
 func TestCLIValidation(t *testing.T) {
 	for _, tc := range []struct{ arg, want string }{
-		{"hello", "use -c"},
 		{"--max-steps=0", "--max-steps must be at least 1"},
 		{"--tool-timeout=-1", "--tool-timeout must be at least 1 second"},
 		{"--tool-timeout=9223372037", "--tool-timeout must not exceed 9223372036 seconds"},
@@ -53,6 +53,53 @@ func TestCLIValidation(t *testing.T) {
 		out, err := cmd.CombinedOutput()
 		if err == nil || cmd.ProcessState.ExitCode() != 2 || !strings.Contains(string(out), tc.want) {
 			t.Errorf("%s: got %q (%v)", tc.arg, out, err)
+		}
+	}
+}
+
+func TestPromptFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "review task.md")
+	const prompt = "レビューして\n詳細も記載"
+	if err := os.WriteFile(path, []byte(prompt), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OPENAI_MODEL", "test")
+	t.Setenv("OPENAI_API_KEY", "")
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{path, path}, "at most one prompt file"},
+		{[]string{"-c", "ask", path}, "cannot combine -c"},
+		{[]string{path + ".missing"}, "cannot read prompt file"},
+	} {
+		cmd := exec.Command(os.Args[0], append([]string{"cli"}, tc.args...)...)
+		out, err := cmd.CombinedOutput()
+		if err == nil || cmd.ProcessState.ExitCode() != 2 || !strings.Contains(string(out), tc.want) {
+			t.Errorf("%v: got %q (%v)", tc.args, out, err)
+		}
+	}
+	for _, input := range []string{"", "diff\n"} {
+		want := prompt
+		if input != "" {
+			want += "\n\n" + input
+		}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Messages []struct{ Role, Content string }
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Messages) != 1 || body.Messages[0].Role != "user" || body.Messages[0].Content != want {
+				t.Errorf("messages: %v (%v)", body.Messages, err)
+			}
+			fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"done"}}]}`)
+		}))
+		t.Setenv("OPENAI_BASE_URL", srv.URL)
+		cmd := exec.Command(os.Args[0], "cli", path)
+		cmd.Stdin = strings.NewReader(input)
+		out, err := cmd.CombinedOutput()
+		srv.Close()
+		if err != nil || string(out) != "done\n" {
+			t.Fatal(string(out), err)
 		}
 	}
 }

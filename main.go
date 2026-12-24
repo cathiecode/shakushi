@@ -32,6 +32,10 @@ func run() int {
 	seconds := flag.Int64("tool-timeout", 60, "tool timeout in seconds")
 	flag.BoolVar(&a.verbose, "verbose", false, "log steps and tool names")
 	version := flag.Bool("version", false, "show version")
+	flag.Usage = func() {
+		fmt.Fprintln(flag.CommandLine.Output(), "Usage: shakushi [options] [-c prompt | prompt-file]")
+		flag.PrintDefaults()
+	}
 	flag.Parse()
 	if *version {
 		fmt.Println("shakushi 0.1.0")
@@ -61,14 +65,24 @@ func run() int {
 	a.summaryThreshold, a.summaryPrompt = cfg.SummaryThreshold, cfg.SummaryPrompt
 	const maxTimeoutSeconds = int64((1<<63 - 1) / time.Second)
 	switch {
-	case flag.NArg() != 0:
-		return fail(2, errors.New("unexpected positional argument; use -c \"prompt\" to pass a prompt"))
+	case flag.NArg() > 1:
+		return fail(2, errors.New("expected at most one prompt file; place options before the file"))
+	case once && flag.NArg() == 1:
+		return fail(2, errors.New("cannot combine -c with a prompt file"))
 	case a.steps < 1:
 		return fail(2, errors.New("--max-steps must be at least 1"))
 	case cfg.Timeout < 1:
 		return fail(2, errors.New("--tool-timeout must be at least 1 second"))
 	case cfg.Timeout > maxTimeoutSeconds:
 		return fail(2, fmt.Errorf("--tool-timeout must not exceed %d seconds", maxTimeoutSeconds))
+	}
+	if flag.NArg() == 1 {
+		data, err := os.ReadFile(flag.Arg(0))
+		if err != nil {
+			return fail(2, fmt.Errorf("cannot read prompt file: %w", err))
+		}
+		prompt = string(data)
+		once = true
 	}
 	a.timeout = time.Duration(cfg.Timeout) * time.Second
 	a.model = cfg.Model

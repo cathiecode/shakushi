@@ -8,6 +8,8 @@ $env:OPENAI_BASE_URL = 'http://localhost:11434/v1'
 $env:OPENAI_MODEL = 'qwen3'
 .\shakushi.exe
 .\shakushi.exe -c 'こんにちは'
+.\shakushi.exe prompt.md
+git diff | .\shakushi.exe --config reviewer.json review.md
 git diff | .\shakushi.exe -c 'コミットメッセージを生成して'
 .\shakushi.exe --system '日本語で簡潔に答えてください。' --tool 'read_file.exe --root "C:\My Documents"' --verbose
 ```
@@ -24,7 +26,9 @@ API 接続設定は JSON が環境変数より優先されます。
 
 端末では入力ごとに会話を続けます。入力中の Ctrl+C または EOF で終了します。処理中の Ctrl+C はターンを中断します。中断やエラーで未完了のターンは履歴に残りません。ツールによる変更は取り消されません。
 
--c または標準入力のリダイレクトで1ターンだけ実行します。両方ある場合は指定文、空行、標準入力全文の順に連結します。回答は stdout、診断は stderr に出ます。終了コードは成功 0、実行エラー 1、設定エラー 2、ステップ上限 3、Ctrl+C 130 です。
+`-c`、プロンプトファイル、標準入力のリダイレクトのいずれかで1ターンだけ実行します。ファイルはオプションの後に位置引数として1つだけ指定できます。`-c` とファイルは併用できません。標準入力もある場合は、指定文またはファイルの全文、空行、標準入力全文の順に連結して1つのユーザーメッセージにします。
+
+回答は stdout、診断は stderr に出ます。終了コードは成功 0、実行エラー 1、設定エラー 2、ステップ上限 3、Ctrl+C 130 です。
 
 ## システムプロンプトと設定
 
