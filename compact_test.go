@@ -54,7 +54,7 @@ func TestSummaryCLI(t *testing.T) {
 			}
 			fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"done"}}]}`)
 		}))
-		cfg := object{"base_url": srv.URL, "model": "test", "api_key": "", "context_size": 10, "system": "system", "keep_steps": 0, "summary_prompt": "config", "max_steps": test.steps, "tools": [][]string{{os.Args[0], "helper", "a b"}}}
+		cfg := object{"base_url": srv.URL, "model": "test", "api_key": "", "system": "system", "compaction": object{"context_size": 10, "keep_steps": 0, "summary_prompt": "config"}, "max_steps": test.steps, "tools": [][]string{{os.Args[0], "helper", "a b"}}}
 		data, _ := json.Marshal(cfg)
 		path := filepath.Join(t.TempDir(), "agent.json")
 		if err := os.WriteFile(path, data, 0600); err != nil {

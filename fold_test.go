@@ -15,13 +15,13 @@ import (
 func TestFoldConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	load := func(data string) (config, error) {
-		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		if err := os.WriteFile(path, []byte(`{"compaction":`+data+`}`), 0600); err != nil {
 			t.Fatal(err)
 		}
 		return loadConfig(path, nil)
 	}
-	if cfg, err := load("{}"); err != nil || cfg.foldConfig != (foldConfig{0.6, 0.4, 2}) {
-		t.Fatal(cfg.foldConfig, err)
+	if cfg, err := load("{}"); err != nil || cfg.Compaction.foldConfig != (foldConfig{0.6, 0.4, 2}) {
+		t.Fatal(cfg.Compaction.foldConfig, err)
 	}
 	for _, data := range []string{`{"fold_target":-1}`, `{"fold_threshold":1.1}`, `{"fold_threshold":0.4}`, `{"keep_steps":-1}`, `{"keep_steps":1.5}`} {
 		if _, err := load(data); err == nil {
@@ -43,7 +43,7 @@ func TestFoldConfig(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		a := agent{contextSize: cfg.ContextSize, folding: cfg.foldConfig}
+		a := agent{contextSize: cfg.Compaction.ContextSize, folding: cfg.Compaction.foldConfig}
 		if _, err := a.fold(messages); err != nil {
 			t.Fatal(err)
 		}

@@ -18,11 +18,11 @@ func TestLiteralSystem(t *testing.T) {
 	}{
 		{`{}`, "", nil},
 		{`{"system":"設定\n本文"}`, "設定\n本文", nil},
-		{`{"observation_db":"obs.db"}`, defaultObservationPrompt, nil},
-		{`{"observation_db":"obs.db","system":"設定\n本文"}`, "設定\n本文", nil},
-		{`{"observation_db":"obs.db","system":""}`, "", nil},
-		{`{"observation_db":"obs.db","system":"設定"}`, "system.md", []string{"--system", "system.md"}},
-		{`{"observation_db":"obs.db","system":"設定"}`, "", []string{"--system", ""}},
+		{`{"observation":{"db":"obs.db"}}`, defaultObservationPrompt, nil},
+		{`{"observation":{"db":"obs.db"},"system":"設定\n本文"}`, "設定\n本文", nil},
+		{`{"observation":{"db":"obs.db"},"system":""}`, "", nil},
+		{`{"observation":{"db":"obs.db"},"system":"設定"}`, "system.md", []string{"--system", "system.md"}},
+		{`{"observation":{"db":"obs.db"},"system":"設定"}`, "", []string{"--system", ""}},
 	} {
 		if err := os.WriteFile(path, []byte(tc.config), 0600); err != nil {
 			t.Fatal(err)
@@ -91,5 +91,28 @@ func TestAPIConfig(t *testing.T) {
 				t.Fatal(err, string(out))
 			}
 		})
+	}
+}
+
+func TestNestedSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	load := func(data string) (config, error) {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return loadConfig(path, nil)
+	}
+	cfg, err := load(`{}`)
+	if err != nil || cfg.Compaction.ContextSize != 0 || cfg.Observation.DB != "" {
+		t.Fatal("features should default to disabled", err)
+	}
+	cfg, err = load(`{"compaction":{"context_size":32768},"observation":{"db":"test.db"}}`)
+	if err != nil || cfg.Compaction.ContextSize != 32768 || cfg.Compaction.SummaryThreshold != 0.8 || cfg.Observation != (observationConfig{"test.db", 604800, 1000}) {
+		t.Fatal("nested defaults", err)
+	}
+	for _, invalid := range []string{`{"context_size":42}`, `{"observation_db":"old.db"}`, `{"summary_prompt":"old"}`, `{"observation":{"max_age":0}}`, `{"compaction":{"unknown":1}}`, `{"observation":{"observation_db":"old.db"}}`} {
+		if _, err := load(invalid); err == nil {
+			t.Errorf("accepted %s", invalid)
+		}
 	}
 }

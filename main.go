@@ -50,7 +50,7 @@ func run() int {
 		case "system":
 			cfg.System = system
 		case "summary-prompt":
-			cfg.SummaryPrompt = *summaryPrompt
+			cfg.Compaction.SummaryPrompt = *summaryPrompt
 		case "max-steps":
 			cfg.Steps = a.steps
 		case "tool-timeout":
@@ -60,9 +60,9 @@ func run() int {
 		}
 	})
 	a.steps, a.verbose = cfg.Steps, cfg.Verbose
-	a.contextSize = cfg.ContextSize
-	a.folding = cfg.foldConfig
-	a.summaryThreshold, a.summaryPrompt = cfg.SummaryThreshold, cfg.SummaryPrompt
+	a.contextSize = cfg.Compaction.ContextSize
+	a.folding = cfg.Compaction.foldConfig
+	a.summaryThreshold, a.summaryPrompt = cfg.Compaction.SummaryThreshold, cfg.Compaction.SummaryPrompt
 	const maxTimeoutSeconds = int64((1<<63 - 1) / time.Second)
 	switch {
 	case flag.NArg() > 1:
@@ -99,8 +99,8 @@ func run() int {
 		return fail(2, errors.New("set model or OPENAI_MODEL"))
 	}
 	var promptText string
-	if cfg.DB != "" {
-		a.enableObservations(cfg.observationConfig)
+	if cfg.Observation.DB != "" {
+		a.enableObservations(cfg.Observation)
 		promptText = defaultObservationPrompt
 	}
 	if cfg.System != nil {
