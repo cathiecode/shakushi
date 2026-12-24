@@ -8,6 +8,7 @@
 *.test
 *.prof
 /coverage.out
+/sandbox
 
 # Local configuration may contain API keys
 /*.json
