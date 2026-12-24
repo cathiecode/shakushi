@@ -76,7 +76,7 @@ func split(s string) ([]string, error) {
 
 type tool []string
 
-func (t tool) run(ctx context.Context, sub, input string, timeout time.Duration) (string, string, error) {
+func (t tool) run(ctx context.Context, sub, input string, timeout time.Duration) (*capped, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, t[0], append(t[1:len(t):len(t)], sub)...)
@@ -101,7 +101,7 @@ func (t tool) run(ctx context.Context, sub, input string, timeout time.Duration)
 	if sub == "describe" && out.truncated {
 		err = errors.New("description exceeds 64 KiB")
 	}
-	return out.text(), diag.text(), err
+	return &out, diag.text(), err
 }
 
 func (a *agent) register(ctx context.Context, t tool) error {
@@ -116,18 +116,21 @@ func (a *agent) register(ctx context.Context, t tool) error {
 		Name       string
 		Parameters struct{ Type string }
 	}
-	if json.Unmarshal([]byte(out), &d) != nil || d.Name == "" || d.Parameters.Type != "object" {
+	if json.Unmarshal(out.buf.Bytes(), &d) != nil || d.Name == "" || d.Parameters.Type != "object" {
 		return fmt.Errorf("%s: invalid tool description", t[0])
 	}
-	if _, ok := a.tools[d.Name]; ok {
+	if _, ok := a.tools[d.Name]; ok || (a.observations != nil && d.Name == checkChange) {
 		return fmt.Errorf("duplicate tool: %s", d.Name)
 	}
 	a.tools[d.Name] = t
-	a.defs = append(a.defs, object{"type": "function", "function": json.RawMessage(out)})
+	a.defs = append(a.defs, object{"type": "function", "function": json.RawMessage(out.buf.Bytes())})
 	return nil
 }
 
 func (a *agent) call(ctx context.Context, name, args string) string {
+	if a.observations != nil && name == checkChange {
+		return a.observations.check(args)
+	}
 	t, ok := a.tools[name]
 	if !ok {
 		return "Error: unknown tool " + name
@@ -136,7 +139,27 @@ func (a *agent) call(ctx context.Context, name, args string) string {
 	if json.Compact(&buf, []byte(args)) != nil || buf.Bytes()[0] != '{' {
 		return "Error: arguments must be a JSON object"
 	}
-	out, diag, err := t.run(ctx, "call", buf.String(), a.timeout)
+	stdout, diag, err := t.run(ctx, "call", buf.String(), a.timeout)
+	out, key, reason := extractObservation(stdout.text())
+	if o := a.observations; o != nil {
+		switch {
+		case ctx.Err() != nil:
+			reason = "canceled"
+		case errors.Is(err, context.DeadlineExceeded):
+			reason = "timeout"
+		case err != nil:
+			reason = "tool_error"
+		case stdout.truncated:
+			reason = "truncated"
+		}
+		if reason != "" {
+			o.logf("[observation] skipped reason=%s", reason)
+		} else {
+			out = o.observe(t, key, out, time.Now().UnixNano())
+		}
+	} else if a.verbose && reason != "no_header" {
+		fmt.Fprintln(os.Stderr, "[observation] skipped reason=db_disabled")
+	}
 	if diag != "" {
 		fmt.Fprint(os.Stderr, diag)
 		out += "\n[stderr]\n" + diag

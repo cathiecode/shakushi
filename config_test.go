@@ -12,10 +12,22 @@ import (
 
 func TestLiteralSystem(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte(`{"system":"設定\n本文"}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"設定\n本文", "system.md", ""} {
+	for _, tc := range []struct {
+		config, want string
+		cli          []string
+	}{
+		{`{}`, "", nil},
+		{`{"system":"設定\n本文"}`, "設定\n本文", nil},
+		{`{"observation_db":"obs.db"}`, defaultObservationPrompt, nil},
+		{`{"observation_db":"obs.db","system":"設定\n本文"}`, "設定\n本文", nil},
+		{`{"observation_db":"obs.db","system":""}`, "", nil},
+		{`{"observation_db":"obs.db","system":"設定"}`, "system.md", []string{"--system", "system.md"}},
+		{`{"observation_db":"obs.db","system":"設定"}`, "", []string{"--system", ""}},
+	} {
+		if err := os.WriteFile(path, []byte(tc.config), 0600); err != nil {
+			t.Fatal(err)
+		}
+		want := tc.want
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var request struct {
 				Messages []struct{ Role, Content string }
@@ -38,9 +50,7 @@ func TestLiteralSystem(t *testing.T) {
 		t.Setenv("OPENAI_MODEL", "test")
 		t.Setenv("OPENAI_API_KEY", "")
 		args := []string{"cli", "--config", path, "-c", "ask"}
-		if want != "設定\n本文" {
-			args = append(args, "--system", want)
-		}
+		args = append(args, tc.cli...)
 		if out, err := exec.Command(os.Args[0], args...).CombinedOutput(); err != nil {
 			t.Fatal(err, string(out))
 		}

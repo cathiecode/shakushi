@@ -14,6 +14,7 @@ import (
 
 type object = map[string]any
 type agent struct {
+	observations     *observations
 	summaryThreshold float64
 	summaryPrompt    string
 	summaryCooldown  int

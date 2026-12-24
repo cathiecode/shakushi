@@ -48,7 +48,7 @@ func run() int {
 	flag.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "system":
-			cfg.System = *system
+			cfg.System = system
 		case "summary-prompt":
 			cfg.SummaryPrompt = *summaryPrompt
 		case "max-steps":
@@ -98,8 +98,16 @@ func run() int {
 	if a.model == "" {
 		return fail(2, errors.New("set model or OPENAI_MODEL"))
 	}
-	if cfg.System != "" {
-		a.history = []any{object{"role": "system", "content": cfg.System}}
+	var promptText string
+	if cfg.DB != "" {
+		a.enableObservations(cfg.observationConfig)
+		promptText = defaultObservationPrompt
+	}
+	if cfg.System != nil {
+		promptText = *cfg.System
+	}
+	if promptText != "" {
+		a.history = []any{object{"role": "system", "content": promptText}}
 	}
 	for _, command := range cfg.Tools {
 		if err := a.register(context.Background(), command); err != nil {

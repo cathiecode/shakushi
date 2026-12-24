@@ -20,6 +20,7 @@ func defaultFolding() foldConfig {
 }
 
 type config struct {
+	observationConfig
 	foldConfig
 	SummaryThreshold float64 `json:"summary_threshold"`
 	SummaryPrompt    string  `json:"summary_prompt"`
@@ -27,7 +28,7 @@ type config struct {
 	Model            string  `json:"model"`
 	BaseURL          string  `json:"base_url"`
 	APIKey           *string `json:"api_key"`
-	System           string  `json:"system"`
+	System           *string `json:"system"`
 	Steps            int     `json:"max_steps"`
 	Timeout          int64   `json:"tool_timeout"`
 	Verbose          bool    `json:"verbose"`
@@ -39,7 +40,7 @@ func loadConfig(path string, commands []string) (config, error) {
 	if envBase == "" {
 		envBase = "https://api.openai.com/v1"
 	}
-	cfg := config{foldConfig: defaultFolding(), SummaryThreshold: 0.8, Steps: 20, Timeout: 60, Model: os.Getenv("OPENAI_MODEL"), BaseURL: envBase}
+	cfg := config{observationConfig: observationConfig{MaxAge: 604800, MaxEntries: 1000}, foldConfig: defaultFolding(), SummaryThreshold: 0.8, Steps: 20, Timeout: 60, Model: os.Getenv("OPENAI_MODEL"), BaseURL: envBase}
 	if path != "" {
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -57,6 +58,9 @@ func loadConfig(path string, commands []string) (config, error) {
 		if dec.Decode(new(any)) != io.EOF {
 			return cfg, fmt.Errorf("%s: unexpected trailing data", path)
 		}
+	}
+	if cfg.MaxAge < 1 || cfg.MaxEntries < 1 {
+		return cfg, fmt.Errorf("observation_max_age and observation_max_entries must be positive")
 	}
 	if cfg.ContextSize < 0 {
 		return cfg, fmt.Errorf("context_size must be non-negative")

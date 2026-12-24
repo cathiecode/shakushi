@@ -18,6 +18,9 @@ import (
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "observation-helper":
+			observationHelper()
+			return
 		case "cli":
 			os.Args = os.Args[1:]
 			os.Exit(run())

@@ -3,6 +3,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 const maxBytes = (64 << 10) - 128 // Leave room for the continuation message.
@@ -39,6 +41,7 @@ func main() {
 
 func run(args []string, in io.Reader, out io.Writer) error {
 	flags := flag.NewFlagSet("list_directory", flag.ContinueOnError)
+	observe := flags.Bool("observe", false, "emit a shakushi observation key")
 	dir := flags.String("root", "", "required root directory")
 	name := flags.String("name", "list_directory", "tool name")
 	desc := flags.String("description", "List root-relative paths in depth-first order. Directories end in / and symlinks in @. Continue with the indicated offset.", "tool description")
@@ -66,6 +69,7 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	}
 	defer root.Close()
 	if sub == "describe" {
+		*desc += " Regular files include tab-separated size in bytes and modification time in UTC."
 		return json.NewEncoder(out).Encode(map[string]any{
 			"name": *name, "description": *desc,
 			"parameters": map[string]any{
@@ -113,9 +117,17 @@ func run(args []string, in io.Reader, out io.Writer) error {
 			return fmt.Errorf("%s is not a directory or is a symlink", current)
 		}
 	}
+	if *observe {
+		*size = min(*size, (64<<10)-256)
+	}
 	p := page{req: req, budget: *size}
 	if err := p.walk(root.FS(), start, req.Depth); err != nil && err != fs.SkipAll {
 		return err
+	}
+	if *observe {
+		req.Path = start
+		key, _ := json.Marshal(req)
+		fmt.Fprintf(out, "@17beac95-1546-4a08-9497-d4aac0f14db1-Shakushi-Observation-Key: directory:%x\n", sha256.Sum256(key))
 	}
 	_, err = p.buf.WriteTo(out)
 	return err
@@ -148,6 +160,12 @@ next:
 				line += "@"
 			} else if entry.IsDir() {
 				line += "/"
+			} else if entry.Type().IsRegular() {
+				info, err := entry.Info()
+				if err != nil {
+					return err
+				}
+				line += fmt.Sprintf("\t%d\t%s", info.Size(), info.ModTime().UTC().Format(time.RFC3339Nano))
 			}
 			if p.written == p.req.Limit || p.buf.Len()+len(line)+1 > p.budget {
 				if p.written == 0 {

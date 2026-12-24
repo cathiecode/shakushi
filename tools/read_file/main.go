@@ -4,6 +4,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -40,6 +41,7 @@ func main() {
 
 func run(args []string, in io.Reader, out io.Writer) error {
 	flags := flag.NewFlagSet("read_file", flag.ContinueOnError)
+	observe := flags.Bool("observe", false, "emit a shakushi observation key")
 	dir := flags.String("root", "", "required directory for relative paths")
 	name := flags.String("name", "read_file", "tool name")
 	desc := flags.String("description", defaultDescription, "tool description")
@@ -86,6 +88,14 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	}
 	if !filepath.IsLocal(req.Path) || req.Offset < 1 || req.Limit < 1 {
 		return errors.New("expected a local relative path and positive offset and limit")
+	}
+	if *observe {
+		// Reserve room for both the observation header and continuation line.
+		*size = min(*size, (64<<10)-256)
+		scope := req
+		scope.Path = filepath.ToSlash(filepath.Clean(req.Path))
+		key, _ := json.Marshal(scope)
+		fmt.Fprintf(out, "@17beac95-1546-4a08-9497-d4aac0f14db1-Shakushi-Observation-Key: file:%x\n", sha256.Sum256(key))
 	}
 	return read(root, req, *size, out)
 }
