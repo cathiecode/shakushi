@@ -10,6 +10,42 @@ import (
 	"testing"
 )
 
+func TestConfigDir(t *testing.T) {
+	t.Chdir(t.TempDir())
+	dir := "agent files"
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "agent.json")
+	data := `{
+		"tools":[["${configDir}/bin/tool","--root","${configDir}/workspace","--dir=${configDir}"],["read_file","--root",".","${HOME}"]],
+		"observation":{"db":"${configDir}/obs.db"},
+		"system":"${configDir}",
+		"compaction":{"summary_prompt":"${configDir}"}
+	}`
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	base, err := filepath.Abs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadConfig(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Tools[0][0] != base+"/bin/tool" || cfg.Tools[0][2] != base+"/workspace" || cfg.Tools[0][3] != "--dir="+base || cfg.Observation.DB != base+"/obs.db" {
+		t.Fatal(cfg.Tools, cfg.Observation.DB)
+	}
+	if cfg.Tools[1][0] != "read_file" || cfg.Tools[1][2] != "." || cfg.Tools[1][3] != "${HOME}" || *cfg.System != "${configDir}" || cfg.Compaction.SummaryPrompt != "${configDir}" {
+		t.Fatal("unexpected expansion")
+	}
+	cfg, err = loadConfig(path, []string{"cli --root ${configDir}"})
+	if err != nil || cfg.Tools[0][2] != "${configDir}" || cfg.Observation.DB != base+"/obs.db" {
+		t.Fatal(err, cfg.Tools)
+	}
+}
+
 func TestLiteralSystem(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	for _, tc := range []struct {

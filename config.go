@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -66,6 +67,21 @@ func loadConfig(path string, commands []string) (config, error) {
 		}
 		if dec.Decode(new(any)) != io.EOF {
 			return cfg, fmt.Errorf("%s: unexpected trailing data", path)
+		}
+		// Expand only JSON tool arguments and the DB path, before CLI overrides.
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			return cfg, fmt.Errorf("resolve config path: %w", err)
+		}
+		dir := filepath.Dir(absolute)
+		expand := func(value string) string {
+			return strings.ReplaceAll(value, "${configDir}", dir)
+		}
+		cfg.Observation.DB = expand(cfg.Observation.DB)
+		for _, command := range cfg.Tools {
+			for i, arg := range command {
+				command[i] = expand(arg)
+			}
 		}
 	}
 	if cfg.Observation.MaxAge < 1 || cfg.Observation.MaxEntries < 1 {
