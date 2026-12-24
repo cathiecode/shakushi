@@ -1,0 +1,15 @@
+# Go build and test output
+/.cache/
+/shakushi
+*.exe
+*.test
+*.prof
+/coverage.out
+
+# Local configuration may contain API keys
+/*.json
+*.shakushiconf.json
+!*.example.json
+.env
+.env.*
+!.env.example

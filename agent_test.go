@@ -1,0 +1,113 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "cli":
+			os.Args = os.Args[1:]
+			os.Exit(run())
+		case "helper":
+			if os.Getenv("OPENAI_API_KEY") != "" || len(os.Args) != 4 || os.Args[2] != "a b" {
+				os.Exit(4)
+			}
+			switch os.Args[3] {
+			case "describe":
+				fmt.Print(`{"name":"demo","parameters":{"type":"object"}}`)
+			case "call":
+				input, _ := io.ReadAll(os.Stdin)
+				if string(input) != "{\"x\":1}\n" {
+					os.Exit(5)
+				}
+				fmt.Fprint(os.Stderr, "diagnostic")
+				fmt.Print("result")
+				os.Exit(1)
+			}
+			return
+		}
+	}
+	os.Exit(m.Run())
+}
+
+func TestCLI(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages []struct {
+				Role, Content string
+				ID            string `json:"tool_call_id"`
+			}
+			Tools []object
+		}
+		if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer test" || json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Tools) != 1 {
+			t.Error("bad request")
+			w.WriteHeader(400)
+			return
+		}
+		switch len(body.Messages) {
+		case 1:
+			if body.Messages[0].Content != "ask\n\ndata" {
+				t.Error(body.Messages)
+			}
+			fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"abc","type":"function","function":{"name":"demo","arguments":"{\n \"x\": 1}"}}]}}]}`)
+		case 3:
+			msg := body.Messages[2]
+			if msg.Role != "tool" || msg.ID != "abc" || !strings.Contains(msg.Content, "result\n[stderr]\ndiagnostic") || !strings.HasPrefix(msg.Content, "Error:") {
+				t.Error(msg)
+			}
+			fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"done"}}]}`)
+		default:
+			t.Error(body.Messages)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("OPENAI_BASE_URL", srv.URL+"/v1/")
+	t.Setenv("OPENAI_API_KEY", "test")
+	t.Setenv("OPENAI_MODEL", "test")
+	exe, _ := os.Executable()
+	cmd := exec.Command(exe, "cli", "--tool", `"`+exe+`" helper "a b"`, "-c", "ask")
+	cmd.Stdin = strings.NewReader("data")
+	var diag strings.Builder
+	cmd.Stderr = &diag
+	out, err := cmd.Output()
+	if err != nil || string(out) != "done\n" || diag.String() != "diagnostic" {
+		t.Fatal(err, string(out), diag.String())
+	}
+}
+
+func TestLimits(t *testing.T) {
+	var b capped
+	io.Copy(&b, strings.NewReader(strings.Repeat("a", limit+10)))
+	if !b.truncated || b.buf.Len() != limit {
+		t.Fatal("output cap")
+	}
+	a := agent{steps: 1, tools: map[string]tool{"demo": nil}}
+	if !strings.HasPrefix(a.call(context.Background(), "demo", "[]"), "Error:") {
+		t.Fatal("bad arguments")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"a","function":{"name":"unknown","arguments":"{}"}}]}}]}`)
+	}))
+	defer srv.Close()
+	a.url = srv.URL
+	if _, err := a.turn(context.Background(), "ask"); err != errSteps || len(a.history) != 0 {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, _, err := (tool{os.Args[0]}).run(ctx, "call", "{}", time.Second); err != context.Canceled {
+		t.Fatal(err)
+	}
+}

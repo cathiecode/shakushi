@@ -1,0 +1,131 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"os/signal"
+	"strings"
+	"time"
+
+	"github.com/peterh/liner"
+)
+
+func main()                        { os.Exit(run()) }
+func fail(code int, err error) int { fmt.Fprintln(os.Stderr, err); return code }
+
+func run() int {
+	var commands []string
+	a := agent{tools: map[string]tool{}}
+	var prompt string
+	once := false
+	flag.Func("c", "run one prompt and exit", func(s string) error { prompt = s; once = true; return nil })
+	flag.Func("tool", "external tool with fixed arguments (repeatable)", func(s string) error { commands = append(commands, s); return nil })
+	path := flag.String("config", "", "JSON configuration file")
+	system := flag.String("system", "", "literal system prompt")
+	flag.IntVar(&a.steps, "max-steps", 20, "maximum API requests per turn")
+	seconds := flag.Int64("tool-timeout", 60, "tool timeout in seconds")
+	flag.BoolVar(&a.verbose, "verbose", false, "log steps and tool names")
+	version := flag.Bool("version", false, "show version")
+	flag.Parse()
+	if *version {
+		fmt.Println("shakushi 0.1.0")
+		return 0
+	}
+	cfg, err := loadConfig(*path, commands)
+	if err != nil {
+		return fail(2, err)
+	}
+	flag.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "system":
+			cfg.System = *system
+		case "max-steps":
+			cfg.Steps = a.steps
+		case "tool-timeout":
+			cfg.Timeout = *seconds
+		case "verbose":
+			cfg.Verbose = a.verbose
+		}
+	})
+	a.steps, a.verbose = cfg.Steps, cfg.Verbose
+	if flag.NArg() != 0 || a.steps < 1 || cfg.Timeout < 1 || cfg.Timeout > int64((1<<63-1)/time.Second) {
+		return fail(2, errors.New("use -c for prompts and positive limits; see --help"))
+	}
+	a.timeout = time.Duration(cfg.Timeout) * time.Second
+	a.model = cfg.Model
+	if cfg.APIKey != nil {
+		a.key = *cfg.APIKey
+	}
+	base := cfg.BaseURL
+	u, err := url.Parse(base)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.RawQuery != "" || u.Fragment != "" {
+		return fail(2, errors.New("invalid base_url or OPENAI_BASE_URL"))
+	}
+	a.url = base + "/chat/completions"
+	if a.model == "" {
+		return fail(2, errors.New("set model or OPENAI_MODEL"))
+	}
+	if cfg.System != "" {
+		a.history = []any{object{"role": "system", "content": cfg.System}}
+	}
+	for _, command := range cfg.Tools {
+		if err := a.register(context.Background(), command); err != nil {
+			return fail(2, err)
+		}
+	}
+	if _, err := liner.TerminalMode(); err != nil {
+		data, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			return fail(1, err)
+		}
+		if len(data) > 0 && prompt != "" {
+			prompt += "\n\n"
+		}
+		prompt += string(data)
+		once = true
+	}
+	if once {
+		return a.execute(prompt)
+	}
+	line := liner.NewLiner()
+	defer line.Close()
+	line.SetCtrlCAborts(true)
+	for {
+		s, err := line.Prompt("> ")
+		if errors.Is(err, io.EOF) {
+			return 0
+		}
+		if errors.Is(err, liner.ErrPromptAborted) {
+			return 130
+		}
+		if err != nil {
+			return fail(1, err)
+		}
+		if strings.TrimSpace(s) == "" {
+			continue
+		}
+		line.AppendHistory(s)
+		a.execute(s)
+	}
+}
+
+func (a *agent) execute(prompt string) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	answer, err := a.turn(ctx, prompt)
+	switch {
+	case ctx.Err() != nil:
+		return fail(130, errors.New("interrupted"))
+	case errors.Is(err, errSteps):
+		return fail(3, err)
+	case err != nil:
+		return fail(1, err)
+	}
+	fmt.Println(answer)
+	return 0
+}
