@@ -4,6 +4,7 @@
 /read_file
 /list_directory
 /write_file
+/edit_file
 *.exe
 *.test
 *.prof
