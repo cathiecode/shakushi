@@ -75,6 +75,51 @@ go build -o read_file.exe ./tools/read_file
 
 ルート内の設定ファイルや隠しファイルも読み取れます。API キーなどを置いていないディレクトリを指定してください。
 
+## list_directory
+
+指定したルートからの相対パスを、各階層で名前順に並べて深さ優先で表示します。`read_file` と同じルートを指定すると、表示されたファイルのパスをそのまま読み取りに使えます。
+
+```powershell
+go build -o list_directory.exe ./tools/list_directory
+.\list_directory.exe --root ./tools describe
+'{"depth":2,"exclude":["*_test.go"]}' | .\list_directory.exe --root ./tools call
+.\shakushi.exe --tool './list_directory.exe --root ./tools' --tool './read_file.exe --root ./tools' -c '各ツールの実装を要約して'
+```
+
+`--root` は必須です。`--name`（既定 list_directory）、`--description`、`--max-depth`（既定 3）、`--max-bytes`（既定 61440、範囲 1～65408）を起動時に指定できます。
+
+モデルは `{}` でルート直下を一覧できます。次の項目はすべて省略可能です。
+
+| 項目 | 動作 |
+|---|---|
+| `path` | 開始ディレクトリの相対パス。既定は `.` |
+| `depth` | 開始位置からの階層数。既定は 1。上限を超えるとエラー |
+| `exclude` | 各階層の名前に対する Go の `path.Match` パターンの配列。大文字小文字を区別。既定の除外なし |
+| `offset` | 除外後の開始位置。1 から数え、既定は 1 |
+| `limit` | 返す最大件数。省略時は出力サイズの上限まで |
+
+ディレクトリは末尾に `/`、シンボリックリンクは `@` を付け、リンクはたどりません。続きがある場合は、ほかの条件を変えずに末尾の Next offset を指定してください。
+
+`exclude` に一致するディレクトリは配下も探索しません。これは一覧のフィルターで、モデルが別の呼び出しで直接パスを指定したり、`read_file` で読み取ったりすることは制限しません。
+
+## write_file
+
+UTF-8 テキストを指定したルート内に直接書き込みます。既定では新規作成だけを許可します。
+
+```powershell
+go build -o write_file.exe ./tools/write_file
+New-Item -ItemType Directory -Force ./output
+.\write_file.exe --root ./output describe
+'{"path":"notes/hello.txt","content":"Hello!\n"}' | .\write_file.exe --root ./output call
+.\shakushi.exe --tool './write_file.exe --root ./output' -c '短い挨拶を greeting.txt に保存して'
+```
+
+モデルが渡す引数は相対パス `path` と全文 `content` の2つで、両方とも必須です。空文字列も指定できます。改行は入力どおりに保存します。`--root` には既存のディレクトリを指定し、その配下で不足している親ディレクトリは自動作成します。
+
+`--name` と `--description` は省略可能です。`--max-bytes` は本文の UTF-8 バイト数の上限で、既定は 1048576 です。上書きの可否と上限はツール説明に追加されます。
+
+**既存ファイルの内容を置き換えるには、起動時に明示的に `--overwrite` を付けます。** 追記やバックアップは行いません。直接書き込むため、中断や書き込みエラーでファイルが空になったり、一部だけ書き込まれたりする場合があります。
+
 ## 外部ツール
 
 --tool を複数回指定できます。空白で区切り、シングルまたはダブルクォートで囲むと空白を保持します。バックスラッシュはそのまま渡します。シェル展開は行いません。
