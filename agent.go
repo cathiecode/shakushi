@@ -14,6 +14,7 @@ import (
 
 type object = map[string]any
 type agent struct {
+	additionalParams map[string]json.RawMessage
 	observations     *observations
 	summaryThreshold float64
 	summaryPrompt    string
@@ -35,6 +36,9 @@ var client = &http.Client{Timeout: 300 * time.Second, CheckRedirect: func(*http.
 
 func (a *agent) complete(ctx context.Context, messages []any, defs []object, inputBytes int) (json.RawMessage, error) {
 	body := object{"model": a.model, "messages": messages}
+	for key, value := range a.additionalParams {
+		body[key] = value
+	}
 	if len(defs) > 0 {
 		body["tools"] = defs
 	}

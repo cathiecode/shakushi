@@ -27,12 +27,20 @@ type compactionConfig struct {
 	ContextSize      int     `json:"context_size"`
 }
 
+const chatCompletions = "openai-chat-completions"
+
+type inferenceConfig struct {
+	Type             string                     `json:"type"`
+	Model            string                     `json:"model"`
+	BaseURL          string                     `json:"base_url"`
+	APIKey           *string                    `json:"api_key"`
+	AdditionalParams map[string]json.RawMessage `json:"additional_params"`
+}
+
 type config struct {
+	Inference   inferenceConfig   `json:"inference"`
 	Compaction  compactionConfig  `json:"compaction"`
 	Observation observationConfig `json:"observation"`
-	Model       string            `json:"model"`
-	BaseURL     string            `json:"base_url"`
-	APIKey      *string           `json:"api_key"`
 	System      *string           `json:"system"`
 	Steps       int               `json:"max_steps"`
 	Timeout     int64             `json:"tool_timeout"`
@@ -49,7 +57,7 @@ func loadConfig(path string, commands []string) (config, error) {
 		Observation: observationConfig{MaxAge: 604800, MaxEntries: 1000},
 		Compaction:  compactionConfig{foldConfig: defaultFolding(), SummaryThreshold: 0.8},
 		Steps:       20, Timeout: 60,
-		Model: os.Getenv("OPENAI_MODEL"), BaseURL: envBase,
+		Inference: inferenceConfig{Type: chatCompletions, Model: os.Getenv("OPENAI_MODEL"), BaseURL: envBase},
 	}
 	if path != "" {
 		data, err := os.ReadFile(path)
@@ -99,10 +107,19 @@ func loadConfig(path string, commands []string) (config, error) {
 	if cfg.Compaction.SummaryThreshold != 0 && (cfg.Compaction.SummaryThreshold < cfg.Compaction.Threshold || cfg.Compaction.SummaryThreshold > 1) {
 		return cfg, fmt.Errorf("compaction: expected summary_threshold = 0 or fold_threshold <= summary_threshold <= 1")
 	}
-	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
-	if cfg.APIKey == nil && cfg.BaseURL == envBase {
+	api := &cfg.Inference
+	if api.Type != chatCompletions {
+		return cfg, fmt.Errorf("unsupported inference.type %q (expected %q)", api.Type, chatCompletions)
+	}
+	for _, key := range []string{"model", "messages", "tools", "stream"} {
+		if _, ok := api.AdditionalParams[key]; ok {
+			return cfg, fmt.Errorf("inference.additional_params.%s is reserved by shakushi", key)
+		}
+	}
+	api.BaseURL = strings.TrimRight(api.BaseURL, "/")
+	if api.APIKey == nil && api.BaseURL == envBase {
 		key := os.Getenv("OPENAI_API_KEY")
-		cfg.APIKey = &key
+		api.APIKey = &key
 	}
 	if len(commands) > 0 {
 		cfg.Tools = nil

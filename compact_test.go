@@ -26,10 +26,16 @@ func TestSummaryCLI(t *testing.T) {
 			var body struct {
 				Messages []struct{ Role, Content string }
 				Tools    []object
+				Effort   string `json:"reasoning_effort"`
+				Seed     int64
+				Options  json.RawMessage
 			}
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Error(err)
 				return
+			}
+			if body.Effort != "high" || body.Seed != 9007199254740993 || string(body.Options) != `{"flags":[false,null]}` {
+				t.Error("additional parameters missing or altered")
 			}
 			m := body.Messages
 			if len(body.Tools) == 0 {
@@ -54,7 +60,12 @@ func TestSummaryCLI(t *testing.T) {
 			}
 			fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"done"}}]}`)
 		}))
-		cfg := object{"base_url": srv.URL, "model": "test", "api_key": "", "system": "system", "compaction": object{"context_size": 10, "keep_steps": 0, "summary_prompt": "config"}, "max_steps": test.steps, "tools": [][]string{{os.Args[0], "helper", "a b"}}}
+		cfg := object{
+			"inference": object{"base_url": srv.URL, "model": "test", "api_key": "",
+				"additional_params": object{"reasoning_effort": "high", "seed": int64(9007199254740993), "options": object{"flags": []any{false, nil}}}},
+			"system": "system", "compaction": object{"context_size": 10, "keep_steps": 0, "summary_prompt": "config"},
+			"max_steps": test.steps, "tools": [][]string{{os.Args[0], "helper", "a b"}},
+		}
 		data, _ := json.Marshal(cfg)
 		path := filepath.Join(t.TempDir(), "agent.json")
 		if err := os.WriteFile(path, data, 0600); err != nil {

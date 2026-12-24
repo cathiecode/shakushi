@@ -85,18 +85,19 @@ func run() int {
 		once = true
 	}
 	a.timeout = time.Duration(cfg.Timeout) * time.Second
-	a.model = cfg.Model
-	if cfg.APIKey != nil {
-		a.key = *cfg.APIKey
+	a.model = cfg.Inference.Model
+	a.additionalParams = cfg.Inference.AdditionalParams
+	if cfg.Inference.APIKey != nil {
+		a.key = *cfg.Inference.APIKey
 	}
-	base := cfg.BaseURL
+	base := cfg.Inference.BaseURL
 	u, err := url.Parse(base)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.RawQuery != "" || u.Fragment != "" {
-		return fail(2, errors.New("invalid base_url or OPENAI_BASE_URL"))
+		return fail(2, errors.New("invalid inference.base_url or OPENAI_BASE_URL"))
 	}
 	a.url = base + "/chat/completions"
 	if a.model == "" {
-		return fail(2, errors.New("set model or OPENAI_MODEL"))
+		return fail(2, errors.New("set inference.model or OPENAI_MODEL"))
 	}
 	var promptText string
 	if cfg.Observation.DB != "" {

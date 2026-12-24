@@ -37,13 +37,28 @@ git diff | .\shakushi.exe -c 'コミットメッセージを生成して'
 .\shakushi.exe --system '日本語で簡潔に答えてください。' --tool 'read_file.exe --root "C:\My Documents"' --verbose
 ```
 
-API 接続設定は JSON が環境変数より優先されます。
+API 接続設定は同じ設定ファイルの `inference` にまとめます。旧形式のトップレベルの `model`、`base_url`、`api_key` は `inference` の中に移してください。JSON の指定が環境変数より優先されます。
 
-| JSON | 環境変数 | 用途 |
+| inference 内の項目 | 環境変数 | 用途 |
 |---|---|---|
+| `type` | — | 現在は `openai-chat-completions` のみ。省略時も同じ |
 | `model` | `OPENAI_MODEL` | モデル名（いずれかで指定必須） |
 | `base_url` | `OPENAI_BASE_URL` | 既定は https://api.openai.com/v1 。末尾に /chat/completions を追加 |
 | `api_key` | `OPENAI_API_KEY` | Bearer 認証用のキー。空文字列で認証なし |
+| `additional_params` | — | API リクエストに追加する JSON オブジェクト。省略時は追加なし |
+
+例えば対応モデルで推論の強度を指定する場合は、次のように設定します。モデル名と接続先には環境変数を使えます。
+
+```json
+{
+  "inference": {
+    "type": "openai-chat-completions",
+    "additional_params": { "reasoning_effort": "high" }
+  }
+}
+```
+
+`additional_params` の各項目は、通常の応答と自動要約の両方でリクエスト本文のトップレベルに送ります。`model`、`messages`、`tools`、`stream` は予約済みで、指定すると起動時エラーになります。その他の項目の対応状況は API とモデルによって異なります。
 
 `api_key` を省略した場合、接続先が環境変数の URL（未設定なら既定 URL）と一致するときだけ環境変数のキーを使います。比較時は末尾のスラッシュを無視します。キーを直接書いた設定ファイルは共有やコミットを避けてください。
 
@@ -61,9 +76,13 @@ API 接続設定は JSON が環境変数より優先されます。
 
 ```json
 {
-  "base_url": "http://localhost:11434/v1",
-  "model": "qwen3",
-  "api_key": "",
+  "inference": {
+    "type": "openai-chat-completions",
+    "base_url": "http://localhost:11434/v1",
+    "model": "qwen3",
+    "api_key": "",
+    "additional_params": {}
+  },
   "system": "コードをレビューしてください。\n指摘には行番号を添えてください。",
   "max_steps": 20,
   "compaction": {

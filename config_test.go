@@ -119,7 +119,7 @@ func TestAPIConfig(t *testing.T) {
 				t.Setenv("OPENAI_BASE_URL", srv.URL+"/v1")
 			}
 			path := filepath.Join(t.TempDir(), "config.json")
-			data := `{"model":"configured","base_url":"` + srv.URL + `/v1/"` + tc.key + `}`
+			data := `{"inference":{"type":"openai-chat-completions","model":"configured","base_url":"` + srv.URL + `/v1/"` + tc.key + `}}`
 			if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -139,6 +139,19 @@ func TestNestedSettings(t *testing.T) {
 		return loadConfig(path, nil)
 	}
 	cfg, err := load(`{}`)
+	if cfg.Inference.Type != "openai-chat-completions" || len(cfg.Inference.AdditionalParams) != 0 {
+		t.Fatal("unexpected inference defaults")
+	}
+	for _, key := range []string{"model", "tools", "messages", "stream"} {
+		if _, err := load(`{"inference":{"additional_params":{"` + key + `":null}}}`); err == nil {
+			t.Errorf("accepted reserved key %s", key)
+		}
+	}
+	for _, invalid := range []string{`{"model":"old"}`, `{"api_key":"old"}`, `{"base_url":"old"}`, `{"inference":{"type":"unknown"}}`, `{"inference":{"additional_params":[]}}`} {
+		if _, err := load(invalid); err == nil {
+			t.Errorf("accepted %s", invalid)
+		}
+	}
 	if err != nil || cfg.Compaction.ContextSize != 0 || cfg.Observation.DB != "" {
 		t.Fatal("features should default to disabled", err)
 	}
