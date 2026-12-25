@@ -142,7 +142,10 @@ func (a *agent) turn(ctx context.Context, prompt string) (string, error) {
 			if a.verbose {
 				fmt.Fprintln(os.Stderr, "[tool]", c.Function.Name)
 			}
-			output := a.call(ctx, c.Function.Name, c.Function.Arguments)
+			output, err := a.call(ctx, c.Function.Name, c.Function.Arguments)
+			if err != nil {
+				return "", err
+			}
 			if ctx.Err() != nil {
 				return "", ctx.Err()
 			}

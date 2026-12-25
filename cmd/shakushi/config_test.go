@@ -47,6 +47,7 @@ func TestConfigDir(t *testing.T) {
 }
 
 func TestLiteralSystem(t *testing.T) {
+	t.Chdir(t.TempDir())
 	path := filepath.Join(t.TempDir(), "config.json")
 	for _, tc := range []struct {
 		config, want string

@@ -60,11 +60,11 @@ func TestAttachmentLines(t *testing.T) {
 func TestAttachmentTurn(t *testing.T) {
 	ctx := context.Background()
 	a := agent{tools: map[string]tool{"photo": {os.Args[0], "image-helper"}}, timeout: 5 * time.Second, steps: 2}
-	if out := a.call(ctx, "photo", "{}"); out.text != "caption\n[Attachments disabled]" || len(out.images) != 0 {
+	if out := a.mustCall(t, "photo", "{}"); out.text != "caption\n[Attachments disabled]" || len(out.images) != 0 {
 		t.Fatal("disabled attachment leaked or displaced text")
 	}
 	a.attachments = &attachmentConfig{4, 4}
-	if out := a.call(ctx, "photo", "{}"); !strings.HasPrefix(out.text, "Error: attachment byte limit exceeded") || len(out.images) != 0 || len(out.text) > 100 {
+	if out := a.mustCall(t, "photo", "{}"); !strings.HasPrefix(out.text, "Error: attachment byte limit exceeded") || len(out.images) != 0 || len(out.text) > 100 {
 		t.Fatal("over-limit attachment leaked")
 	}
 	a.attachments = &attachmentConfig{limit + 4, 2 * (limit + 4)}

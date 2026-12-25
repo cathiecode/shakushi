@@ -138,19 +138,23 @@ func (a *agent) register(ctx context.Context, t tool) error {
 	return nil
 }
 
-func (a *agent) call(ctx context.Context, name, args string) toolResult {
+// Tool errors are model-visible results. Harness errors abort the turn.
+func (a *agent) call(ctx context.Context, name, args string) (toolResult, error) {
 	if a.observations != nil && name == checkChange {
-		return toolResult{text: a.observations.check(args)}
+		return toolResult{text: a.observations.check(args)}, nil
 	}
 	t, ok := a.tools[name]
 	if !ok {
-		return toolResult{text: "Error: unknown tool " + name}
+		return toolResult{text: "Error: unknown tool " + name}, nil
 	}
 	var buf bytes.Buffer
 	if json.Compact(&buf, []byte(args)) != nil || buf.Bytes()[0] != '{' {
-		return toolResult{text: "Error: arguments must be a JSON object"}
+		return toolResult{text: "Error: arguments must be a JSON object"}, nil
 	}
 	stdout, diag, err := t.run(ctx, "call", buf.String(), a.timeout, a.attachments)
+	if diag != "" {
+		fmt.Fprint(os.Stderr, diag)
+	}
 	out, key, reason := extractObservation(stdout.text())
 	if o := a.observations; o != nil {
 		switch {
@@ -166,7 +170,10 @@ func (a *agent) call(ctx context.Context, name, args string) toolResult {
 		if reason != "" {
 			o.logf("[observation] skipped reason=%s", reason)
 		} else {
-			out = o.observe(t, key, out, time.Now().UnixNano())
+			out, err = o.observe(t, key, out, time.Now().UnixNano())
+			if err != nil {
+				return toolResult{}, err
+			}
 		}
 	} else if a.verbose && reason != "no_header" {
 		fmt.Fprintln(os.Stderr, "[observation] skipped reason=db_disabled")
@@ -178,14 +185,13 @@ func (a *agent) call(ctx context.Context, name, args string) toolResult {
 		out += "[Attachments disabled]"
 	}
 	if diag != "" {
-		fmt.Fprint(os.Stderr, diag)
 		out += "\n[stderr]\n" + diag
 	}
 	if err != nil {
-		return toolResult{text: fmt.Sprintf("Error: %v\n%s", err, out)}
+		return toolResult{text: fmt.Sprintf("Error: %v\n%s", err, out)}, nil
 	}
 	if len(stdout.images) > 0 {
 		out += fmt.Sprintf("\n[%d JPEG attachment(s)]", len(stdout.images))
 	}
-	return toolResult{text: out, images: stdout.images}
+	return toolResult{text: out, images: stdout.images}, nil
 }

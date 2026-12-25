@@ -102,7 +102,9 @@ func run() int {
 	}
 	var promptText string
 	if cfg.Observation.DB != "" {
-		a.enableObservations(cfg.Observation)
+		if err := a.enableObservations(cfg.Observation); err != nil {
+			return fail(1, err)
+		}
 		promptText = defaultObservationPrompt
 	}
 	if cfg.System != nil {

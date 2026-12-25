@@ -47,7 +47,22 @@ func (o *observations) logf(format string, args ...any) {
 	}
 }
 
-func (a *agent) enableObservations(cfg observationConfig) {
+func (cfg observationConfig) openDB() (*bolt.DB, error) {
+	db, err := bolt.Open(cfg.DB, 0600, &bolt.Options{Timeout: 3 * time.Second})
+	if err != nil {
+		return nil, fmt.Errorf("open observation DB %q: %w", cfg.DB, err)
+	}
+	return db, nil
+}
+
+func (a *agent) enableObservations(cfg observationConfig) error {
+	db, err := cfg.openDB()
+	if err != nil {
+		return err
+	}
+	if err := db.Close(); err != nil {
+		return fmt.Errorf("close observation DB %q: %w", cfg.DB, err)
+	}
 	a.observations = &observations{observationConfig: cfg, changes: make(map[int]change)}
 	if a.verbose {
 		a.observations.trace = os.Stderr
@@ -57,6 +72,7 @@ func (a *agent) enableObservations(cfg observationConfig) {
 		"description": "Show a line diff of observed output for a Change ID from this process. + appeared, - disappeared, space unchanged. Pagination, filtering, ordering or different observation ranges may cause differences without underlying data changes. IDs expire after 100 newer changes.",
 		"parameters":  object{"type": "object", "properties": object{"id": object{"type": "integer", "minimum": 1}}, "required": []string{"id"}, "additionalProperties": false},
 	}})
+	return nil
 }
 
 // Accept one header at the start of any line. Ambiguous keys never update the DB.
@@ -86,32 +102,31 @@ func extractObservation(text string) (string, string, string) {
 	return body.String(), key, ""
 }
 
-func (o *observations) observe(t tool, key, body string, now int64) string {
+func (o *observations) observe(t tool, key, body string, now int64) (string, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "[observation] skipped reason=cwd_error:", err)
-		return body
+		return body, nil
 	}
 	scope, _ := json.Marshal([]any{cwd, t, key})
 	id := sha256.Sum256(scope)
 	prev, err := o.swap(id[:], body, now)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[observation] key=%x skipped reason=db_error: %v\n", id[:6], err)
-		return body
+		return "", fmt.Errorf("[observation] key=%x: %w", id[:6], err)
 	}
 	if !prev.found {
 		o.logf("[observation] key=%x new bytes=%d expired=%t", id[:6], len(body), prev.expired)
-		return "[Observation: new]\n" + body
+		return "[Observation: new]\n" + body, nil
 	}
 	if prev.body == body {
 		o.logf("[observation] key=%x unchanged bytes=%d", id[:6], len(body))
-		return "[Observation: unchanged]\n" + body
+		return "[Observation: unchanged]\n" + body, nil
 	}
 	o.lastID++
 	o.changes[o.lastID] = change{prev.body, body}
 	o.logf("[observation] key=%x changed id=%d bytes=%d->%d", id[:6], o.lastID, len(prev.body), len(body))
 	delete(o.changes, o.lastID-changeCapacity)
-	return fmt.Sprintf("[Observation changed. Change ID: %d. Use check_change for details.]\n%s", o.lastID, body)
+	return fmt.Sprintf("[Observation changed. Change ID: %d. Use check_change for details.]\n%s", o.lastID, body), nil
 }
 
 type previousObservation struct {
@@ -123,11 +138,10 @@ type previousObservation struct {
 // Values contain an 8-byte observation timestamp followed by the original stdout.
 func (o *observations) swap(key []byte, body string, now int64) (previousObservation, error) {
 	var prev previousObservation
-	db, err := bolt.Open(o.DB, 0600, &bolt.Options{Timeout: 3 * time.Second})
+	db, err := o.openDB()
 	if err != nil {
 		return prev, err
 	}
-	defer db.Close()
 	err = db.Update(func(tx *bolt.Tx) error {
 		b, err := tx.CreateBucketIfNotExists([]byte("shakushi.observations.v1"))
 		if err != nil {
@@ -174,7 +188,10 @@ func (o *observations) swap(key []byte, body string, now int64) (previousObserva
 		}
 		return b.Put(key, append(binary.BigEndian.AppendUint64(nil, uint64(now)), body...))
 	})
-	return prev, err
+	if err := errors.Join(err, db.Close()); err != nil {
+		return prev, fmt.Errorf("update observation DB %q: %w", o.DB, err)
+	}
+	return prev, nil
 }
 
 func (o *observations) check(args string) string {

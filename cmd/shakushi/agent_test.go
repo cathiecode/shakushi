@@ -15,6 +15,15 @@ import (
 	"time"
 )
 
+func (a *agent) mustCall(t *testing.T, name, args string) toolResult {
+	t.Helper()
+	out, err := a.call(t.Context(), name, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
@@ -163,7 +172,7 @@ func TestLimits(t *testing.T) {
 		t.Fatal("output cap")
 	}
 	a := agent{steps: 1, tools: map[string]tool{"demo": nil}}
-	if !strings.HasPrefix(a.call(context.Background(), "demo", "[]").text, "Error:") {
+	if !strings.HasPrefix(a.mustCall(t, "demo", "[]").text, "Error:") {
 		t.Fatal("bad arguments")
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
