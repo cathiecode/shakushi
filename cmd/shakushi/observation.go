@@ -123,7 +123,7 @@ type previousObservation struct {
 // Values contain an 8-byte observation timestamp followed by the original stdout.
 func (o *observations) swap(key []byte, body string, now int64) (previousObservation, error) {
 	var prev previousObservation
-	db, err := bolt.Open(o.DB, 0600, &bolt.Options{Timeout: 500 * time.Millisecond})
+	db, err := bolt.Open(o.DB, 0600, &bolt.Options{Timeout: 3 * time.Second})
 	if err != nil {
 		return prev, err
 	}
