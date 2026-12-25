@@ -10,16 +10,6 @@ import (
 	"strings"
 )
 
-type foldConfig struct {
-	Threshold float64 `json:"fold_threshold"`
-	Target    float64 `json:"fold_target"`
-	KeepSteps int     `json:"keep_steps"`
-}
-
-func defaultFolding() foldConfig {
-	return foldConfig{Threshold: 0.6, Target: 0.4, KeepSteps: 2}
-}
-
 type compactionConfig struct {
 	foldConfig
 	SummaryThreshold float64 `json:"summary_threshold"`
@@ -48,7 +38,7 @@ type config struct {
 	Steps       int               `json:"max_steps"`
 	Timeout     int64             `json:"tool_timeout"`
 	Verbose     bool              `json:"verbose"`
-	Tools       []tool            `json:"tools"`
+	Tools       []toolCommand     `json:"tools"`
 }
 
 func loadConfig(path string, commands []string) (config, error) {

@@ -1,83 +1,49 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
-	"math"
+	"strings"
 )
 
-const (
-	attachmentHeader = "@17beac95-1546-4a08-9497-d4aac0f14db1-Shakushi-Attachment:"
-	jpegPrefix       = "data:image/jpeg;base64,"
-)
+const jpegPrefix = "data:image/jpeg;base64,"
 
 type attachmentConfig struct {
 	MaxBytes      int `json:"max_bytes"`
 	MaxTotalBytes int `json:"max_total_bytes"`
 }
 
-// Separate attachment lines before applying the ordinary 64 KiB text cap.
-// Keep draining even a rejected line, so its tail cannot become prompt text.
-type toolOutput struct {
-	capped
-	remaining     int
-	sawAttachment bool
-	images        []string
-	problem       string
-	line          bytes.Buffer
-	overflow      bool
+// Enforce the same budget for streamed output and in-process tools.
+func consumeJPEG(url string, remaining *int) error {
+	payload, ok := strings.CutPrefix(url, jpegPrefix)
+	if !ok || payload == "" {
+		return errors.New("expected a JPEG data URL")
+	}
+	if len(payload) > *remaining {
+		return errors.New("attachment byte limit exceeded")
+	}
+	*remaining -= len(payload)
+	return nil
 }
 
-func (w *toolOutput) Write(p []byte) (int, error) {
-	n := len(p)
-	for len(p) > 0 {
-		chunk, rest, complete := bytes.Cut(p, []byte{'\n'})
-		p = rest
-		// Buffer only enough for the text cap or one attachment plus framing.
-		const framing = len(attachmentHeader) + len(jpegPrefix) + 2
-		room := min(max(limit, w.remaining), math.MaxInt-framing) + framing - w.line.Len()
-		if len(chunk) > room {
-			w.overflow = true
-			chunk = chunk[:room]
-		}
-		w.line.Write(chunk)
-		if complete {
-			w.finishLine(true)
+func (cfg *attachmentConfig) apply(out *ToolOutput) error {
+	if len(out.Images) == 0 {
+		return nil
+	}
+	if cfg == nil {
+		out.Images = nil
+		out.Suffix = "\n[Attachments disabled]" + out.Suffix
+		return nil
+	}
+	remaining := cfg.MaxBytes
+	for _, url := range out.Images {
+		if err := consumeJPEG(url, &remaining); err != nil {
+			return err
 		}
 	}
-	return n, nil
-}
-
-func (w *toolOutput) finishLine(newline bool) {
-	defer w.line.Reset()
-	overflow := w.overflow
-	w.overflow = false
-	value, ok := bytes.CutPrefix(w.line.Bytes(), []byte(attachmentHeader))
-	if !ok {
-		w.capped.Write(w.line.Bytes())
-		if newline {
-			w.capped.Write([]byte{'\n'})
-		}
-		return
-	}
-	w.sawAttachment = true
-	if w.problem != "" {
-		return
-	}
-	value = bytes.TrimSuffix(value, []byte{'\r'})
-	value = bytes.TrimPrefix(value, []byte(" "))
-	payload, valid := bytes.CutPrefix(value, []byte(jpegPrefix))
-	switch {
-	case overflow || len(payload) > w.remaining:
-		w.problem = "attachment byte limit exceeded"
-	case !valid || len(payload) == 0:
-		w.problem = "expected a JPEG data URL"
-	default:
-		w.remaining -= len(payload)
-		w.images = append(w.images, string(value))
-	}
+	return nil
 }
 
 // Text-only serialization keeps image payloads out of summaries and size estimates.

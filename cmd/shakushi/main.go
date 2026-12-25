@@ -20,7 +20,8 @@ func fail(code int, err error) int { fmt.Fprintln(os.Stderr, err); return code }
 
 func run() int {
 	var commands []string
-	a := agent{tools: map[string]tool{}}
+	var a agent
+	var verbose bool
 	var prompt string
 	once := false
 	flag.Func("c", "run one prompt and exit", func(s string) error { prompt = s; once = true; return nil })
@@ -30,7 +31,7 @@ func run() int {
 	summaryPrompt := flag.String("summary-prompt", "", "literal prompt for automatic summaries")
 	flag.IntVar(&a.steps, "max-steps", 20, "maximum API requests per turn")
 	seconds := flag.Int64("tool-timeout", 60, "tool timeout in seconds")
-	flag.BoolVar(&a.verbose, "verbose", false, "log steps and tool names")
+	flag.BoolVar(&verbose, "verbose", false, "log steps and tool names")
 	version := flag.Bool("version", false, "show version")
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "Usage: shakushi [options] [-c prompt | prompt-file]")
@@ -56,10 +57,13 @@ func run() int {
 		case "tool-timeout":
 			cfg.Timeout = *seconds
 		case "verbose":
-			cfg.Verbose = a.verbose
+			cfg.Verbose = verbose
 		}
 	})
-	a.steps, a.verbose = cfg.Steps, cfg.Verbose
+	a.steps = cfg.Steps
+	if cfg.Verbose {
+		a.trace = os.Stderr
+	}
 	a.contextSize = cfg.Compaction.ContextSize
 	a.folding = cfg.Compaction.foldConfig
 	a.summaryThreshold, a.summaryPrompt = cfg.Compaction.SummaryThreshold, cfg.Compaction.SummaryPrompt
@@ -84,7 +88,7 @@ func run() int {
 		prompt = string(data)
 		once = true
 	}
-	a.timeout = time.Duration(cfg.Timeout) * time.Second
+	timeout := time.Duration(cfg.Timeout) * time.Second
 	a.model = cfg.Inference.Model
 	a.attachments = cfg.Experimental.Attachments
 	a.additionalParams = cfg.Inference.AdditionalParams
@@ -102,7 +106,11 @@ func run() int {
 	}
 	var promptText string
 	if cfg.Observation.DB != "" {
-		if err := a.enableObservations(cfg.Observation); err != nil {
+		store, err := newBoltStore(cfg.Observation)
+		if err != nil {
+			return fail(1, err)
+		}
+		if err := a.enableObservations(store); err != nil {
 			return fail(1, err)
 		}
 		promptText = defaultObservationPrompt
@@ -113,7 +121,7 @@ func run() int {
 	if promptText != "" {
 		a.history = []any{object{"role": "system", "content": promptText}}
 	}
-	if err := a.registerTools(cfg.Tools); err != nil {
+	if err := a.registerTools(cfg.Tools, timeout); err != nil {
 		if errors.Is(err, context.Canceled) {
 			return fail(130, errors.New("interrupted"))
 		}
@@ -160,11 +168,18 @@ func run() int {
 	}
 }
 
-func (a *agent) registerTools(commands []tool) error {
+func (a *agent) registerTools(commands []toolCommand, timeout time.Duration) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	for _, command := range commands {
-		if err := a.register(ctx, command); err != nil {
+		t := execTool{
+			command: command, timeout: timeout, attachments: a.attachments,
+			diagnostics: os.Stderr, trace: a.trace, observing: a.observations != nil,
+		}
+		if err := a.register(ctx, t); err != nil {
+			if errors.Is(err, errToolDescription) {
+				return fmt.Errorf("%s: %w", command[0], err)
+			}
 			return err
 		}
 	}

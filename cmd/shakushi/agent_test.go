@@ -80,7 +80,7 @@ func TestInterruptAbandonsToolResult(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		cmd := tool{os.Args[0], "interrupt-helper", ln.Addr().String()}
+		cmd := toolCommand{os.Args[0], "interrupt-helper", ln.Addr().String()}
 		out, diag, err := cmd.run(ctx, "call", "{}", 10*time.Second, nil)
 		if out.text() != "" || diag != "" {
 			t.Error("interrupted output was returned")
@@ -225,7 +225,7 @@ func TestLimits(t *testing.T) {
 	if !b.truncated || b.buf.Len() != limit {
 		t.Fatal("output cap")
 	}
-	a := agent{steps: 1, tools: map[string]tool{"demo": nil}}
+	a := agent{steps: 1, tools: map[string]Tool{"demo": nil}}
 	if !strings.HasPrefix(a.mustCall(t, "demo", "[]").text, "Error:") {
 		t.Fatal("bad arguments")
 	}
@@ -239,7 +239,7 @@ func TestLimits(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, err := (tool{os.Args[0]}).run(ctx, "call", "{}", time.Second, nil); err != context.Canceled {
+	if _, _, err := (toolCommand{os.Args[0]}).run(ctx, "call", "{}", time.Second, nil); err != context.Canceled {
 		t.Fatal(err)
 	}
 }

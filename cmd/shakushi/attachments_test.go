@@ -46,7 +46,7 @@ func TestAttachmentLines(t *testing.T) {
 		{line + "\ncaption\n" + line + "A", true},
 		{attachmentHeader + " data:image/png;base64,AAAA\ncaption\n", true},
 	} {
-		w := toolOutput{remaining: 8}
+		w := execOutput{remaining: 8}
 		for i := range len(tc.input) {
 			w.Write([]byte{tc.input[i]})
 		}
@@ -59,15 +59,18 @@ func TestAttachmentLines(t *testing.T) {
 
 func TestAttachmentTurn(t *testing.T) {
 	ctx := context.Background()
-	a := agent{tools: map[string]tool{"photo": {os.Args[0], "image-helper"}}, timeout: 5 * time.Second, steps: 2}
+	photo := &execTool{command: toolCommand{os.Args[0], "image-helper"}, timeout: 5 * time.Second}
+	a := agent{tools: map[string]Tool{"photo": photo}, steps: 2}
 	if out := a.mustCall(t, "photo", "{}"); out.text != "caption\n[Attachments disabled]" || len(out.images) != 0 {
 		t.Fatal("disabled attachment leaked or displaced text")
 	}
 	a.attachments = &attachmentConfig{4, 4}
+	photo.attachments = a.attachments
 	if out := a.mustCall(t, "photo", "{}"); !strings.HasPrefix(out.text, "Error: attachment byte limit exceeded") || len(out.images) != 0 || len(out.text) > 100 {
 		t.Fatal("over-limit attachment leaked")
 	}
 	a.attachments = &attachmentConfig{limit + 4, 2 * (limit + 4)}
+	photo.attachments = a.attachments
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Messages []struct {

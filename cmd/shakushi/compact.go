@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"os"
 	"strings"
 )
 
@@ -50,9 +48,7 @@ func (a *agent) compact(ctx context.Context, history []any, stepNumber *int) ([]
 		prompt = defaultSummaryPrompt
 	}
 	input := []any{object{"role": "system", "content": prompt}, object{"role": "user", "content": string(transcript)}}
-	if a.verbose {
-		fmt.Fprintf(os.Stderr, "[step %d] summarizing %d messages\n", *stepNumber, len(old))
-	}
+	tracef(a.trace, "[step %d] summarizing %d messages", *stepNumber, len(old))
 	(*stepNumber)++
 	raw, err := a.complete(ctx, input, nil, 0)
 	if ctx.Err() != nil {
@@ -70,16 +66,12 @@ func (a *agent) compact(ctx context.Context, history []any, stepNumber *int) ([]
 			return nil, 0, err
 		}
 		if newSize < size {
-			if a.verbose {
-				fmt.Fprintf(os.Stderr, "[summary] %d -> %d bytes\n", size, newSize)
-			}
+			tracef(a.trace, "[summary] %d -> %d bytes", size, newSize)
 			return candidate, newSize, nil
 		}
 	}
 	a.summaryCooldown = 3
-	if a.verbose {
-		fmt.Fprintln(os.Stderr, "[summary] failed or no reduction; using folding and skipping summaries for 3 normal requests")
-	}
+	tracef(a.trace, "[summary] failed or no reduction; using folding and skipping summaries for 3 normal requests")
 	return folded, size, nil
 }
 

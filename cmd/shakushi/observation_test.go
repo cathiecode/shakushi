@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,16 +17,53 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
+func TestExistingObservationKey(t *testing.T) {
+	cfg := observationConfig{filepath.Join(t.TempDir(), "obs.db"), 60, 100}
+	store, err := newBoltStore(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := []string{os.Args[0], "observation-helper"}
+	scope, _ := json.Marshal([]any{cwd, cmd, "same"})
+	id := sha256.Sum256(scope)
+	if _, err := store.Swap(id[:], "before\n", time.Now().UnixNano()); err != nil {
+		t.Fatal(err)
+	}
+	a := agent{tools: map[string]Tool{"demo": execTool{command: cmd, observing: true, timeout: 5 * time.Second}}}
+	if err := a.enableObservations(store); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHAKUSHI_TEST_MODE", "after")
+	if got := a.mustCall(t, "demo", "{}").text; !strings.Contains(got, "Change ID: 1") {
+		t.Fatal(got)
+	}
+	if got := a.mustCall(t, checkChange, `{"id":1}`).text; got != "-before\n+after\n" {
+		t.Fatal(got)
+	}
+}
+
 func mustEnable(t *testing.T, a *agent, cfg observationConfig) {
 	t.Helper()
-	if err := a.enableObservations(cfg); err != nil {
+	store, err := newBoltStore(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.enableObservations(store); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func mustObserve(t *testing.T, o *observations, cmd tool, key, body string, at int64) string {
+func mustObserve(t *testing.T, o *observations, cmd toolCommand, key, body string, at int64) string {
 	t.Helper()
-	out, err := o.observe(cmd, key, body, at)
+	scope, err := cmd.observationScope(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := o.observe(scope, body, at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +99,7 @@ func TestObservationLockTimeout(t *testing.T) {
 	defer db.Close()
 	a := &agent{}
 	start := time.Now()
-	err = a.enableObservations(cfg)
+	_, err = newBoltStore(cfg)
 	if !errors.Is(err, bolt.ErrTimeout) || time.Since(start) < 2*time.Second || a.observations != nil {
 		t.Fatalf("lock failure after %s: %v", time.Since(start), err)
 	}
@@ -84,7 +123,7 @@ func TestObservationUpdateFailure(t *testing.T) {
 	if err := errors.Join(err, db.Close()); err != nil {
 		t.Fatal(err)
 	}
-	out, err := a.observations.observe(tool{"demo"}, "key", "body", 0)
+	out, err := a.observations.observe([]byte("key"), "body", 0)
 	if err == nil || !strings.Contains(err.Error(), "invalid observation record") || out != "" {
 		t.Fatalf("output=%q error=%v", out, err)
 	}
@@ -92,7 +131,7 @@ func TestObservationUpdateFailure(t *testing.T) {
 
 func TestObservationFailureAbortsTurn(t *testing.T) {
 	cfg := observationConfig{filepath.Join(t.TempDir(), "obs.db"), 60, 100}
-	a := &agent{tools: map[string]tool{"demo": {os.Args[0], "observation-helper"}}, timeout: 5 * time.Second, steps: 2}
+	a := &agent{tools: map[string]Tool{"demo": &execTool{command: toolCommand{os.Args[0], "observation-helper"}, timeout: 5 * time.Second, observing: true}}, steps: 2}
 	mustEnable(t, a, cfg)
 	t.Setenv("SHAKUSHI_TEST_MODE", "a")
 	// Simulate a database that becomes unavailable while the API is running.
@@ -133,7 +172,7 @@ func TestObservationLifecycle(t *testing.T) {
 	a := &agent{}
 	cfg := observationConfig{filepath.Join(t.TempDir(), "obs.db"), 10, 2}
 	mustEnable(t, a, cfg)
-	toolA := tool{"demo", "--root", "a"}
+	toolA := toolCommand{"demo", "--root", "a"}
 	observe := func(key, body string, s int64, want string) {
 		t.Helper()
 		got := mustObserve(t, a.observations, toolA, key, body, s*int64(time.Second))
@@ -142,6 +181,7 @@ func TestObservationLifecycle(t *testing.T) {
 		}
 	}
 	observe("x", "a\nc\n", 1, "new")
+	a = &agent{}
 	mustEnable(t, a, cfg)
 	observe("x", "a\nb\nc\n", 2, "Change ID: 1")
 	observe("x", "a\nb\nc\n", 3, "unchanged")
@@ -156,7 +196,7 @@ func TestObservationLifecycle(t *testing.T) {
 	observe("z", "", 7, "new")
 	observe("y", "", 8, "new")
 	observe("y", "", 18, "new")
-	if got := mustObserve(t, a.observations, tool{"demo", "--root", "b"}, "y", "other", 19*int64(time.Second)); !strings.Contains(got, "new") {
+	if got := mustObserve(t, a.observations, toolCommand{"demo", "--root", "b"}, "y", "other", 19*int64(time.Second)); !strings.Contains(got, "new") {
 		t.Fatal(got)
 	}
 	for _, args := range []string{`{}`, `{"id":0}`, `{"id":"1"}`, `{"id":99}`, `{"id":1,"extra":1}`} {
@@ -169,10 +209,10 @@ func TestObservationLifecycle(t *testing.T) {
 func TestObservationTool(t *testing.T) {
 	dir := t.TempDir()
 	exe, _ := os.Executable()
-	a := &agent{tools: map[string]tool{"demo": {exe, "observation-helper"}}, timeout: 5 * time.Second}
-	mustEnable(t, a, observationConfig{filepath.Join(dir, "obs.db"), 60, 100})
 	var log strings.Builder
-	a.observations.trace = &log
+	a := &agent{trace: &log, tools: map[string]Tool{"demo": &execTool{command: toolCommand{exe, "observation-helper"}, timeout: 5 * time.Second, observing: true, trace: &log}}}
+	mustEnable(t, a, observationConfig{filepath.Join(dir, "obs.db"), 60, 100})
+
 	for _, tc := range []struct{ mode, want string }{
 		{"a", "new"}, {"bad", "Error:"}, {"large", "truncated"}, {"a", "unchanged"}, {"b", "Change ID: 1"},
 	} {
@@ -199,16 +239,16 @@ func TestObservationLogging(t *testing.T) {
 	if a.observations.trace != nil {
 		t.Fatal("unexpected logging without verbose")
 	}
-	a.verbose = true
+	var log strings.Builder
+	a = &agent{trace: &log}
 	mustEnable(t, a, cfg)
 	o := a.observations
-	if o.trace != os.Stderr {
-		t.Fatal("verbose log must use stderr")
+	if o.trace != &log {
+		t.Fatal("missing injected log writer")
 	}
-	var log strings.Builder
-	o.trace = &log
+
 	run := func(body string, at int64) string {
-		return mustObserve(t, o, tool{"private-command", "private-arg"}, "private-key", body, at*int64(time.Second))
+		return mustObserve(t, o, toolCommand{"private-command", "private-arg"}, "private-key", body, at*int64(time.Second))
 	}
 	if got := run("private-body", 0); got != "[Observation: new]\nprivate-body" {
 		t.Fatal(got)

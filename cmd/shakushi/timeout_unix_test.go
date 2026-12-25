@@ -16,7 +16,7 @@ func TestToolTimeout(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			start := time.Now()
-			out, _, err := (tool{"/bin/sh", "-c", tc.script}).run(t.Context(), "call", "{}", 500*time.Millisecond, nil)
+			out, _, err := (toolCommand{"/bin/sh", "-c", tc.script}).run(t.Context(), "call", "{}", 500*time.Millisecond, nil)
 			if !errors.Is(err, context.DeadlineExceeded) || out.text() != tc.want {
 				t.Fatalf("output=%q error=%v", out.text(), err)
 			}

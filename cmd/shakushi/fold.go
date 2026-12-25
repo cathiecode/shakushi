@@ -3,10 +3,18 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"maps"
-	"os"
 )
+
+type foldConfig struct {
+	Threshold float64 `json:"fold_threshold"`
+	Target    float64 `json:"fold_target"`
+	KeepSteps int     `json:"keep_steps"`
+}
+
+func defaultFolding() foldConfig {
+	return foldConfig{Threshold: 0.6, Target: 0.4, KeepSteps: 2}
+}
 
 const foldedOutput = "[Tool output folded]"
 
@@ -22,9 +30,7 @@ func (a *agent) fold(messages []any) (int, error) {
 		ratio = 2
 	}
 	budget := float64(a.contextSize) * ratio
-	if a.verbose {
-		fmt.Fprintf(os.Stderr, "[context] %.0f / %d tokens (%.1f%% estimated)\n", float64(size)/ratio, a.contextSize, 100*float64(size)/budget)
-	}
+	tracef(a.trace, "[context] %.0f / %d tokens (%.1f%% estimated)", float64(size)/ratio, a.contextSize, 100*float64(size)/budget)
 	if float64(size) < a.folding.Threshold*budget {
 		return size, nil
 	}
@@ -49,8 +55,8 @@ func (a *agent) fold(messages []any) (int, error) {
 			count += len(group) - 1
 		}
 	}
-	if a.verbose && count > 0 {
-		fmt.Fprintf(os.Stderr, "[fold] %d tool calls, %d bytes saved, %.0f tokens estimated\n", count, before-size, float64(size)/ratio)
+	if count > 0 {
+		tracef(a.trace, "[fold] %d tool calls, %d bytes saved, %.0f tokens estimated", count, before-size, float64(size)/ratio)
 	}
 	return size, nil
 }

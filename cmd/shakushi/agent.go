@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"time"
 )
 
@@ -22,14 +21,13 @@ type agent struct {
 	summaryCooldown  int
 	folding          foldConfig
 	url, model, key  string
-	tools            map[string]tool
+	tools            map[string]Tool
 	defs             []object
 	history          []any
 	contextSize      int
 	bytesPerToken    float64
 	steps            int
-	timeout          time.Duration
-	verbose          bool
+	trace            io.Writer
 }
 
 var errSteps = errors.New("maximum steps reached")
@@ -82,9 +80,7 @@ func (a *agent) complete(ctx context.Context, messages []any, defs []object, inp
 	}
 	if tokens := result.Usage.PromptTokens; tokens > 0 && inputBytes > 0 && !hasImages {
 		a.bytesPerToken = float64(inputBytes) / float64(tokens)
-		if a.verbose {
-			fmt.Fprintf(os.Stderr, "[usage] %d prompt tokens (%.2f bytes/token)\n", tokens, a.bytesPerToken)
-		}
+		tracef(a.trace, "[usage] %d prompt tokens (%.2f bytes/token)", tokens, a.bytesPerToken)
 	}
 	choice := result.Choices[0]
 	if choice.Finish == "length" || choice.Finish == "content_filter" {
@@ -106,9 +102,7 @@ func (a *agent) turn(ctx context.Context, prompt string) (string, error) {
 				return "", err
 			}
 		}
-		if a.verbose {
-			fmt.Fprintf(os.Stderr, "[step %d] %s\n", step, a.model)
-		}
+		tracef(a.trace, "[step %d] %s", step, a.model)
 		if a.summaryCooldown > 0 {
 			a.summaryCooldown--
 		}
@@ -139,9 +133,7 @@ func (a *agent) turn(ctx context.Context, prompt string) (string, error) {
 			if c.ID == "" {
 				return "", errors.New("missing tool call ID")
 			}
-			if a.verbose {
-				fmt.Fprintln(os.Stderr, "[tool]", c.Function.Name)
-			}
+			tracef(a.trace, "[tool] %s", c.Function.Name)
 			output, err := a.call(ctx, c.Function.Name, c.Function.Arguments)
 			if err != nil {
 				return "", err
@@ -156,4 +148,11 @@ func (a *agent) turn(ctx context.Context, prompt string) (string, error) {
 		}
 	}
 	return "", errSteps
+}
+
+// A nil writer disables verbose tracing. CLI diagnostics remain independent.
+func tracef(w io.Writer, format string, args ...any) {
+	if w != nil {
+		fmt.Fprintf(w, format+"\n", args...)
+	}
 }
