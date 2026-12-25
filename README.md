@@ -380,5 +380,9 @@ call の stdout と stderr は成功・失敗ともにモデルに送ります�
 
 --max-steps は1ターンの API 呼び出し上限（既定20）。--tool-timeout は call の秒数（既定60、整数）。API は300秒、describe は10秒。ツール出力は stdout と stderr それぞれ64 KiBまで。describe の stdout 超過はエラーです。キャンセル対象は直接起動したプロセスで、子孫プロセスの終了は保証しません。
 
+## ライセンス
+
+shakushi 本体と付属ツールの独自コードには [The Unlicense](./LICENSE) を適用します。第三者のコードには、それぞれのライセンスが適用されます。
+
 > 猫も杓子も、AIエージェント。
 > ―――― GPT-6.3 Astra
