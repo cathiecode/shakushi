@@ -27,6 +27,7 @@ type agent struct {
 	contextSize      int
 	bytesPerToken    float64
 	steps            int
+	timestamp        bool
 	trace            io.Writer
 }
 
@@ -90,6 +91,9 @@ func (a *agent) complete(ctx context.Context, messages []any, defs []object, inp
 }
 
 func (a *agent) turn(ctx context.Context, prompt string) (string, error) {
+	if a.timestamp {
+		prompt = "[" + time.Now().Format(time.RFC3339) + "]\n" + prompt
+	}
 	// Commit only complete turns so interrupted tool calls cannot corrupt history.
 	messages := append([]any(nil), a.history...)
 	messages = append(messages, object{"role": "user", "content": prompt})

@@ -32,6 +32,7 @@ func run() int {
 	flag.IntVar(&a.steps, "max-steps", 20, "maximum API requests per turn")
 	seconds := flag.Int64("tool-timeout", 60, "tool timeout in seconds")
 	flag.BoolVar(&verbose, "verbose", false, "log steps and tool names")
+	timestamp := flag.Bool("timestamp", false, "prefix user messages with the local turn start time (RFC 3339)")
 	version := flag.Bool("version", false, "show version")
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "Usage: shakushi [options] [-c prompt | prompt-file]")
@@ -58,9 +59,12 @@ func run() int {
 			cfg.Timeout = *seconds
 		case "verbose":
 			cfg.Verbose = verbose
+		case "timestamp":
+			cfg.Timestamp = *timestamp
 		}
 	})
 	a.steps = cfg.Steps
+	a.timestamp = cfg.Timestamp
 	if cfg.Verbose {
 		a.trace = os.Stderr
 	}

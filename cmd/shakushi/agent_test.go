@@ -174,6 +174,85 @@ func TestPromptFile(t *testing.T) {
 	}
 }
 
+func TestTimestamp(t *testing.T) {
+	dir := t.TempDir()
+	config := filepath.Join(dir, "config.json")
+	path := filepath.Join(dir, "PROMPT.md")
+	if err := os.WriteFile(config, []byte(`{"timestamp":true,"system":"system"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().Truncate(time.Second)
+	var first string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages []struct{ Role, Content string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		m := body.Messages
+		if len(m) < 2 || m[0].Content != "system" || m[1].Role != "user" {
+			t.Errorf("unexpected messages: %v", m)
+			return
+		}
+		if len(m) == 2 {
+			first = m[1].Content
+			line, prompt, _ := strings.Cut(first, "\n")
+			stamp, err := time.Parse("["+time.RFC3339+"]", line)
+			if err != nil || stamp.Before(start) || stamp.After(time.Now()) || line != "["+stamp.Local().Format(time.RFC3339)+"]" || prompt != "file\n\nstdin\n" {
+				t.Errorf("unexpected prompt %q", first)
+			}
+			fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"a","function":{"name":"unknown","arguments":"{}"}}]}}]}`)
+			return
+		}
+		if len(m) != 4 || m[1].Content != first || m[3].Content != "Error: unknown tool unknown" {
+			t.Errorf("unexpected follow-up: %v", m)
+		}
+		fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"done"}}]}`)
+	}))
+	defer srv.Close()
+	t.Setenv("OPENAI_BASE_URL", srv.URL)
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_MODEL", "test")
+	cmd := exec.Command(os.Args[0], "cli", "--config", config, path)
+	cmd.Stdin = strings.NewReader("stdin\n")
+	if out, err := cmd.CombinedOutput(); err != nil || string(out) != "done\n" {
+		t.Fatal(string(out), err)
+	}
+}
+
+func TestTimestampFlag(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"timestamp":true}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Messages []struct{ Content string } }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Messages) != 1 {
+			t.Errorf("unexpected request: %v %v", body, err)
+			return
+		}
+		json.NewEncoder(w).Encode(object{"choices": []object{{"message": object{"role": "assistant", "content": body.Messages[0].Content}}}})
+	}))
+	defer srv.Close()
+	t.Setenv("OPENAI_BASE_URL", srv.URL)
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_MODEL", "test")
+	out, err := exec.Command(os.Args[0], "cli", "--timestamp", "-c", "ask").CombinedOutput()
+	line, rest, _ := strings.Cut(string(out), "\n")
+	if _, parseErr := time.Parse("["+time.RFC3339+"]", line); err != nil || parseErr != nil || rest != "ask\n" {
+		t.Fatalf("--timestamp: %q (%v)", out, err)
+	}
+	out, err = exec.Command(os.Args[0], "cli", "--config", path, "--timestamp=false", "-c", "ask").CombinedOutput()
+	if err != nil || string(out) != "ask\n" {
+		t.Fatalf("--timestamp=false: %q (%v)", out, err)
+	}
+}
+
 func TestCLI(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {

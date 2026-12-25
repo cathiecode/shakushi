@@ -35,6 +35,7 @@ type config struct {
 	Compaction  compactionConfig  `json:"compaction"`
 	Observation observationConfig `json:"observation"`
 	System      *string           `json:"system"`
+	Timestamp   bool              `json:"timestamp"`
 	Steps       int               `json:"max_steps"`
 	Timeout     int64             `json:"tool_timeout"`
 	Verbose     bool              `json:"verbose"`
