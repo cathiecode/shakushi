@@ -14,6 +14,7 @@ import (
 
 type object = map[string]any
 type agent struct {
+	attachments      *attachmentConfig
 	additionalParams map[string]json.RawMessage
 	observations     *observations
 	summaryThreshold float64
@@ -35,6 +36,7 @@ var errSteps = errors.New("maximum steps reached")
 var client = &http.Client{Timeout: 300 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func (a *agent) complete(ctx context.Context, messages []any, defs []object, inputBytes int) (json.RawMessage, error) {
+	messages, hasImages := imageMessages(messages)
 	body := object{"model": a.model, "messages": messages}
 	for key, value := range a.additionalParams {
 		body[key] = value
@@ -78,7 +80,7 @@ func (a *agent) complete(ctx context.Context, messages []any, defs []object, inp
 	if len(result.Choices) == 0 {
 		return nil, errors.New("API returned no choices")
 	}
-	if tokens := result.Usage.PromptTokens; tokens > 0 && inputBytes > 0 {
+	if tokens := result.Usage.PromptTokens; tokens > 0 && inputBytes > 0 && !hasImages {
 		a.bytesPerToken = float64(inputBytes) / float64(tokens)
 		if a.verbose {
 			fmt.Fprintf(os.Stderr, "[usage] %d prompt tokens (%.2f bytes/token)\n", tokens, a.bytesPerToken)
@@ -145,6 +147,9 @@ func (a *agent) turn(ctx context.Context, prompt string) (string, error) {
 				return "", ctx.Err()
 			}
 			messages = append(messages, object{"role": "tool", "tool_call_id": c.ID, "content": output})
+			if len(output.images) > 0 {
+				trimImages(messages, a.attachments.MaxTotalBytes)
+			}
 		}
 	}
 	return "", errSteps

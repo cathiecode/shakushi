@@ -76,7 +76,7 @@ func split(s string) ([]string, error) {
 
 type tool []string
 
-func (t tool) run(ctx context.Context, sub, input string, timeout time.Duration) (*capped, string, error) {
+func (t tool) run(ctx context.Context, sub, input string, timeout time.Duration, images *attachmentConfig) (*toolOutput, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, t[0], append(t[1:len(t):len(t)], sub)...)
@@ -88,13 +88,24 @@ func (t tool) run(ctx context.Context, sub, input string, timeout time.Duration)
 			cmd.Env = append(cmd.Env, entry)
 		}
 	}
+	var out toolOutput
+	var diag capped
+	cmd.Stdout = &out.capped
 	if sub == "call" {
 		cmd.Stdin = strings.NewReader(input + "\n")
+		cmd.Stdout = &out
+		if images != nil {
+			out.remaining = images.MaxBytes
+		}
 	}
-	var out, diag capped
-	cmd.Stdout = &out
 	cmd.Stderr = &diag
 	err := cmd.Run()
+	if out.line.Len() > 0 {
+		out.finishLine(false)
+	}
+	if images != nil && err == nil && out.problem != "" {
+		err = errors.New(out.problem)
+	}
 	if ctx.Err() != nil {
 		err = ctx.Err()
 	}
@@ -105,7 +116,7 @@ func (t tool) run(ctx context.Context, sub, input string, timeout time.Duration)
 }
 
 func (a *agent) register(ctx context.Context, t tool) error {
-	out, diag, err := t.run(ctx, "describe", "", 10*time.Second)
+	out, diag, err := t.run(ctx, "describe", "", 10*time.Second, nil)
 	if diag != "" {
 		fmt.Fprint(os.Stderr, diag)
 	}
@@ -127,19 +138,19 @@ func (a *agent) register(ctx context.Context, t tool) error {
 	return nil
 }
 
-func (a *agent) call(ctx context.Context, name, args string) string {
+func (a *agent) call(ctx context.Context, name, args string) toolResult {
 	if a.observations != nil && name == checkChange {
-		return a.observations.check(args)
+		return toolResult{text: a.observations.check(args)}
 	}
 	t, ok := a.tools[name]
 	if !ok {
-		return "Error: unknown tool " + name
+		return toolResult{text: "Error: unknown tool " + name}
 	}
 	var buf bytes.Buffer
 	if json.Compact(&buf, []byte(args)) != nil || buf.Bytes()[0] != '{' {
-		return "Error: arguments must be a JSON object"
+		return toolResult{text: "Error: arguments must be a JSON object"}
 	}
-	stdout, diag, err := t.run(ctx, "call", buf.String(), a.timeout)
+	stdout, diag, err := t.run(ctx, "call", buf.String(), a.timeout, a.attachments)
 	out, key, reason := extractObservation(stdout.text())
 	if o := a.observations; o != nil {
 		switch {
@@ -160,12 +171,21 @@ func (a *agent) call(ctx context.Context, name, args string) string {
 	} else if a.verbose && reason != "no_header" {
 		fmt.Fprintln(os.Stderr, "[observation] skipped reason=db_disabled")
 	}
+	if a.attachments == nil && stdout.sawAttachment {
+		if out != "" && !strings.HasSuffix(out, "\n") {
+			out += "\n"
+		}
+		out += "[Attachments disabled]"
+	}
 	if diag != "" {
 		fmt.Fprint(os.Stderr, diag)
 		out += "\n[stderr]\n" + diag
 	}
 	if err != nil {
-		return fmt.Sprintf("Error: %v\n%s", err, out)
+		return toolResult{text: fmt.Sprintf("Error: %v\n%s", err, out)}
 	}
-	return out
+	if len(stdout.images) > 0 {
+		out += fmt.Sprintf("\n[%d JPEG attachment(s)]", len(stdout.images))
+	}
+	return toolResult{text: out, images: stdout.images}
 }

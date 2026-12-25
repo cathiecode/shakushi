@@ -86,6 +86,7 @@ func run() int {
 	}
 	a.timeout = time.Duration(cfg.Timeout) * time.Second
 	a.model = cfg.Inference.Model
+	a.attachments = cfg.Experimental.Attachments
 	a.additionalParams = cfg.Inference.AdditionalParams
 	if cfg.Inference.APIKey != nil {
 		a.key = *cfg.Inference.APIKey

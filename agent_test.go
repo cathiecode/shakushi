@@ -18,6 +18,10 @@ import (
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "image-helper":
+			fmt.Println(attachmentHeader, jpegPrefix+strings.Repeat("A", limit+4))
+			fmt.Print("caption")
+			return
 		case "observation-helper":
 			observationHelper()
 			return
@@ -159,7 +163,7 @@ func TestLimits(t *testing.T) {
 		t.Fatal("output cap")
 	}
 	a := agent{steps: 1, tools: map[string]tool{"demo": nil}}
-	if !strings.HasPrefix(a.call(context.Background(), "demo", "[]"), "Error:") {
+	if !strings.HasPrefix(a.call(context.Background(), "demo", "[]").text, "Error:") {
 		t.Fatal("bad arguments")
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -172,7 +176,7 @@ func TestLimits(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, err := (tool{os.Args[0]}).run(ctx, "call", "{}", time.Second); err != context.Canceled {
+	if _, _, err := (tool{os.Args[0]}).run(ctx, "call", "{}", time.Second, nil); err != context.Canceled {
 		t.Fatal(err)
 	}
 }

@@ -42,7 +42,7 @@ func TestObservationLifecycle(t *testing.T) {
 	observe("x", "a\nb\nc\n", 3, "unchanged")
 	observe("x", "a\nc\n", 4, "Change ID: 2")
 	for id, want := range []string{" a\n+b\n c\n", " a\n-b\n c\n"} {
-		if got := a.call(context.Background(), checkChange, fmt.Sprintf(`{"id":%d}`, id+1)); got != want {
+		if got := a.call(context.Background(), checkChange, fmt.Sprintf(`{"id":%d}`, id+1)).text; got != want {
 			t.Fatalf("got %q", got)
 		}
 	}
@@ -72,7 +72,7 @@ func TestObservationTool(t *testing.T) {
 		{"a", "new"}, {"bad", "Error:"}, {"large", "truncated"}, {"a", "unchanged"}, {"b", "Change ID: 1"},
 	} {
 		t.Setenv("SHAKUSHI_TEST_MODE", tc.mode)
-		got := a.call(context.Background(), "demo", "{}")
+		got := a.call(context.Background(), "demo", "{}").text
 		if !strings.Contains(got, tc.want) || strings.Contains(got, observationHeader) {
 			t.Fatal(tc.mode, got[:min(len(got), 100)])
 		}

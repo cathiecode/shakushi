@@ -38,6 +38,9 @@ type inferenceConfig struct {
 }
 
 type config struct {
+	Experimental struct {
+		Attachments *attachmentConfig `json:"attachments"`
+	} `json:"experimental"`
 	Inference   inferenceConfig   `json:"inference"`
 	Compaction  compactionConfig  `json:"compaction"`
 	Observation observationConfig `json:"observation"`
@@ -90,6 +93,17 @@ func loadConfig(path string, commands []string) (config, error) {
 			for i, arg := range command {
 				command[i] = expand(arg)
 			}
+		}
+	}
+	if images := cfg.Experimental.Attachments; images != nil {
+		if images.MaxBytes == 0 {
+			images.MaxBytes = 1 << 20
+		}
+		if images.MaxTotalBytes == 0 {
+			images.MaxTotalBytes = 4 << 20
+		}
+		if images.MaxBytes < 1 || images.MaxTotalBytes < images.MaxBytes {
+			return cfg, fmt.Errorf("experimental.attachments: expected 0 < max_bytes <= max_total_bytes")
 		}
 	}
 	if cfg.Observation.MaxAge < 1 || cfg.Observation.MaxEntries < 1 {
