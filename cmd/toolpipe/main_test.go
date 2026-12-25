@@ -13,6 +13,11 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "cli" {
+		os.Args = os.Args[1:]
+		main()
+		os.Exit(0)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "helper" {
 		if strings.Join(os.Args[2:], ",") != "two words,--,call,describe" {
 			os.Exit(8)

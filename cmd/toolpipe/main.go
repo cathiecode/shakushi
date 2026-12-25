@@ -9,9 +9,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
+	"syscall"
 )
 
 func main() {
@@ -20,7 +23,10 @@ func main() {
 			return
 		}
 		var exit *exec.ExitError
-		if errors.As(err, &exit) && exit.ExitCode() >= 0 {
+		if errors.As(err, &exit) {
+			if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+				os.Exit(128 + int(status.Signal()))
+			}
 			os.Exit(exit.ExitCode())
 		}
 		fmt.Fprintln(os.Stderr, err)
@@ -77,8 +83,38 @@ func run(args []string, in io.Reader, out, diag io.Writer) error {
 		cmd.Stdin = strings.NewReader(*req.Input)
 		cmd.Stdout = out
 		cmd.Stderr = diag
-		return cmd.Run()
+		return runChild(cmd)
 	default:
 		return errors.New(usage)
+	}
+}
+
+func runChild(cmd *exec.Cmd) error {
+	// Catch rather than ignore SIGINT: the child must retain its own
+	// interrupt behavior when the terminal signals both processes.
+	interrupt := make(chan os.Signal, 1)
+	signal.Notify(interrupt, os.Interrupt)
+	defer signal.Stop(interrupt)
+	if runtime.GOOS == "windows" {
+		return cmd.Run()
+	}
+
+	term := make(chan os.Signal, 1)
+	signal.Notify(term, syscall.SIGTERM)
+	defer signal.Stop(term)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	for {
+		select {
+		case sig := <-term:
+			if err := cmd.Process.Signal(sig); err != nil && !errors.Is(err, os.ErrProcessDone) {
+				fmt.Fprintf(cmd.Stderr, "forward SIGTERM: %v\n", err)
+			}
+		case err := <-done:
+			return err
+		}
 	}
 }
