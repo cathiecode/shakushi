@@ -133,6 +133,11 @@ func run() int {
 	if once {
 		return a.execute(prompt)
 	}
+	restore, err := prepareREPL()
+	if err != nil {
+		return fail(1, err)
+	}
+	defer restore()
 	line := liner.NewLiner()
 	defer line.Close()
 	line.SetCtrlCAborts(true)
