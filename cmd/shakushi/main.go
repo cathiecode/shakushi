@@ -113,10 +113,11 @@ func run() int {
 	if promptText != "" {
 		a.history = []any{object{"role": "system", "content": promptText}}
 	}
-	for _, command := range cfg.Tools {
-		if err := a.register(context.Background(), command); err != nil {
-			return fail(2, err)
+	if err := a.registerTools(cfg.Tools); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return fail(130, errors.New("interrupted"))
 		}
+		return fail(2, err)
 	}
 	if _, err := liner.TerminalMode(); err != nil {
 		data, err := io.ReadAll(os.Stdin)
@@ -152,6 +153,17 @@ func run() int {
 		line.AppendHistory(s)
 		a.execute(s)
 	}
+}
+
+func (a *agent) registerTools(commands []tool) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	for _, command := range commands {
+		if err := a.register(ctx, command); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
 }
 
 func (a *agent) execute(prompt string) int {

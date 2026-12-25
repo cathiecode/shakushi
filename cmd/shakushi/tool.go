@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 )
@@ -77,9 +79,16 @@ func split(s string) ([]string, error) {
 type tool []string
 
 func (t tool) run(ctx context.Context, sub, input string, timeout time.Duration, images *attachmentConfig) (*toolOutput, string, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, t[0], append(t[1:len(t):len(t)], sub)...)
+	if err := ctx.Err(); err != nil {
+		return &toolOutput{}, "", err
+	}
+	// A turn interrupt abandons the result. Only the tool's own deadline
+	// signals the process; the terminal delivers Ctrl+C independently.
+	deadline, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	cmd := exec.CommandContext(deadline, t[0], append(t[1:len(t):len(t)], sub)...)
+	if runtime.GOOS != "windows" {
+		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	}
 	cmd.WaitDelay = time.Second
 	cmd.Env = []string{}
 	for _, entry := range os.Environ() {
@@ -99,7 +108,26 @@ func (t tool) run(ctx context.Context, sub, input string, timeout time.Duration,
 		}
 	}
 	cmd.Stderr = &diag
-	err := cmd.Run()
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return &out, "", err
+	}
+	done := make(chan error, 1)
+	go func() {
+		defer cancel()
+		err := cmd.Wait()
+		if deadline.Err() != nil {
+			err = deadline.Err()
+		}
+		done <- err
+	}()
+	var err error
+	select {
+	case <-ctx.Done():
+		// The output buffers still belong to os/exec until Wait returns.
+		return &toolOutput{}, "", ctx.Err()
+	case err = <-done:
+	}
 	if out.line.Len() > 0 {
 		out.finishLine(false)
 	}

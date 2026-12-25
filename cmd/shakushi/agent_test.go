@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,6 +28,16 @@ func (a *agent) mustCall(t *testing.T, name, args string) toolResult {
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "interrupt-helper":
+			conn, err := net.DialTimeout("tcp", os.Args[2], 5*time.Second)
+			if err != nil {
+				os.Exit(1)
+			}
+			defer conn.Close()
+			conn.SetDeadline(time.Now().Add(10 * time.Second))
+			fmt.Print("uncommitted")
+			_, _ = io.Copy(conn, conn)
+			return
 		case "image-helper":
 			fmt.Println(attachmentHeader, jpegPrefix+strings.Repeat("A", limit+4))
 			fmt.Print("caption")
@@ -57,6 +68,49 @@ func TestMain(m *testing.M) {
 		}
 	}
 	os.Exit(m.Run())
+}
+
+func TestInterruptAbandonsToolResult(t *testing.T) {
+	ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		cmd := tool{os.Args[0], "interrupt-helper", ln.Addr().String()}
+		out, diag, err := cmd.run(ctx, "call", "{}", 10*time.Second, nil)
+		if out.text() != "" || diag != "" {
+			t.Error("interrupted output was returned")
+		}
+		done <- err
+	}()
+	ln.SetDeadline(time.Now().Add(5 * time.Second))
+	conn, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	cancel()
+	select {
+	case err := <-done:
+		if err != context.Canceled {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("interrupt waited for the tool")
+	}
+	// A signal directed only at the harness must not kill the tool.
+	conn.SetDeadline(time.Now().Add(2 * time.Second))
+	if _, err := conn.Write([]byte("ok")); err != nil {
+		t.Fatal(err)
+	}
+	var reply [2]byte
+	if _, err := io.ReadFull(conn, reply[:]); err != nil || string(reply[:]) != "ok" {
+		t.Fatalf("tool stopped after interrupt: %v", err)
+	}
 }
 
 func TestCLIValidation(t *testing.T) {

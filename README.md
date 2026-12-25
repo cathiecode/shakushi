@@ -384,7 +384,11 @@ go build -o view_image.exe ./cmd/view_image
 
 call の stdout と stderr は成功・失敗ともにモデルに送ります。stderr は端末にも出ます。非ゼロ終了時はエラー情報を付けます。環境変数は OPENAI_API_KEY のみ除外します。承認や隔離の機能はありません。信頼できるツールだけを登録し、権限の制限と機密情報のマスクはツール側で行ってください。
 
---max-steps は1ターンの API 呼び出し上限（既定20）。--tool-timeout は call の秒数（既定60、整数）。API は300秒、describe は10秒。ツール出力は stdout と stderr それぞれ64 KiBまで。describe の stdout 超過はエラーです。キャンセル対象は直接起動したプロセスで、子孫プロセスの終了は保証しません。
+--max-steps は1ターンの API 呼び出し上限（既定20）。--tool-timeout は call の秒数（既定60、整数）。API は300秒、describe は10秒。ツール出力は stdout と stderr それぞれ64 KiBまで。describe の stdout 超過はエラーです。
+
+- Ctrl+C の配送は端末と OS に任せます。shakushi は SIGINT を転送せず、ツールの終了を待たずに結果を破棄します。ターン中の REPL は入力待ちに戻り、ワンショットとツール登録中は終了コード 130 で終了します。中断後も動作するツールには、shakushi が動いている間は元のタイムアウトが適用されます。
+- タイムアウト時は直下のツールだけを対象に、Unix 系では SIGTERM を送り、1秒後も動いていれば強制終了します。Windows では直ちに強制終了します。子孫プロセスの管理はツール側の責務です。
+- Unix 系で shakushi 自身に届いた SIGTERM は OS の既定動作で処理し、ツールには転送しません。**中断や終了の後もコマンドが動作し、ファイルなどを変更し続ける場合があります。**
 
 ## ライセンス
 
