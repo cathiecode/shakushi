@@ -1,7 +1,4 @@
-# shakushi
-
-> 猫も杓子も、AIエージェント。
-> - GPT-6.3 Astra
+![Shakushi! Lightweight LLM agent harness](./docs/banner.png)
 
 `shakushi`は、ランタイムへのデプロイを簡単に行うことができるように設計されたLLMエージェントハーネスです。
 
@@ -26,6 +23,8 @@
 - 伝統的なシェルの操作感: ファイルを引数に渡せば、その中身をモデルに渡して、応答すれば終了します。`-c`付きならワンライナーです。何も渡さなければREPLです。
 - Executable as a tool: 簡単な入出力形式のプログラムを書けば、それがそのままツールになります。
 - 違いに気がつく: 独特なObservationツールを搭載しています。モデルは前回実行時から何かが変わったことに気がつきます。もちろんデフォルトでオフです。
+
+## Getting started
 
 ```powershell
 go build -o shakushi.exe .
@@ -380,3 +379,6 @@ go build -o view_image.exe ./tools/view_image
 call の stdout と stderr は成功・失敗ともにモデルに送ります。stderr は端末にも出ます。非ゼロ終了時はエラー情報を付けます。環境変数は OPENAI_API_KEY のみ除外します。承認や隔離の機能はありません。信頼できるツールだけを登録し、権限の制限と機密情報のマスクはツール側で行ってください。
 
 --max-steps は1ターンの API 呼び出し上限（既定20）。--tool-timeout は call の秒数（既定60、整数）。API は300秒、describe は10秒。ツール出力は stdout と stderr それぞれ64 KiBまで。describe の stdout 超過はエラーです。キャンセル対象は直接起動したプロセスで、子孫プロセスの終了は保証しません。
+
+> 猫も杓子も、AIエージェント。
+> ―――― GPT-6.3 Astra
