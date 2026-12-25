@@ -1,5 +1,6 @@
 # Go build and test output
 /.cache/
+/bin/
 /shakushi
 /read_file
 /list_directory

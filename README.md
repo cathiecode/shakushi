@@ -26,8 +26,14 @@
 
 ## Getting started
 
+## ビルドと起動
+
+リポジトリのルートで `go build -o ./bin/ ./cmd/...` を実行すると、本体と付属ツールをまとめて `bin/` に出力できます。テストは `go test ./...` で実行できます。
+
+本体だけをビルドして起動する例です。
+
 ```powershell
-go build -o shakushi.exe .
+go build -o shakushi.exe ./cmd/shakushi
 $env:OPENAI_BASE_URL = 'http://localhost:11434/v1'
 $env:OPENAI_MODEL = 'qwen3'
 .\shakushi.exe
@@ -209,10 +215,10 @@ DB の親ディレクトリは事前に作成してください。**ツール出
 付属の外部ツールをビルドし、PowerShell から単体で試せます。
 
 ```powershell
-go build -o read_file.exe ./tools/read_file
+go build -o read_file.exe ./cmd/read_file
 .\read_file.exe --root . describe
 '{"path":"README.md","offset":1,"limit":5}' | .\read_file.exe --root . call
-.\shakushi.exe --tool '.\read_file.exe --root ./tools/read_file' -c 'main.go を要約して'
+.\shakushi.exe --tool '.\read_file.exe --root ./cmd/read_file' -c 'main.go を要約して'
 ```
 
 `--root` は必須です。モデルはルートからの相対パス `path` と、任意の開始行 `offset`（1 始まり）、最大行数 `limit` を指定できます。通常ファイルのみを開き、読み取り対象の行が UTF-8 として不正な場合や NUL を含む場合はエラーになります。
@@ -237,7 +243,7 @@ go build -o read_file.exe ./tools/read_file
 指定したルートからの相対パスを、各階層で名前順に並べて深さ優先で表示します。`read_file` と同じルートを指定すると、表示されたファイルのパスをそのまま読み取りに使えます。
 
 ```powershell
-go build -o list_directory.exe ./tools/list_directory
+go build -o list_directory.exe ./cmd/list_directory
 .\list_directory.exe --root ./tools describe
 '{"depth":2,"exclude":["*_test.go"]}' | .\list_directory.exe --root ./tools call
 .\shakushi.exe --tool './list_directory.exe --root ./tools' --tool './read_file.exe --root ./tools' -c '各ツールの実装を要約して'
@@ -264,7 +270,7 @@ go build -o list_directory.exe ./tools/list_directory
 UTF-8 テキストを指定したルート内に直接書き込みます。既定では新規作成だけを許可します。
 
 ```powershell
-go build -o write_file.exe ./tools/write_file
+go build -o write_file.exe ./cmd/write_file
 New-Item -ItemType Directory -Force ./output
 .\write_file.exe --root ./output describe
 '{"path":"notes/hello.txt","content":"Hello!\n"}' | .\write_file.exe --root ./output call
@@ -282,7 +288,7 @@ New-Item -ItemType Directory -Force ./output
 既存の UTF-8 ファイルを1回につき1か所、行単位で直接編集します。
 
 ```powershell
-go build -o edit_file.exe ./tools/edit_file
+go build -o edit_file.exe ./cmd/edit_file
 .\edit_file.exe --root ./output describe
 '{"path":"notes/hello.txt","line":1,"old":["Hello!"],"new":["こんにちは！"]}' | .\edit_file.exe --root ./output call
 ```
@@ -299,7 +305,7 @@ go build -o edit_file.exe ./tools/edit_file
 標準入力を読むプログラムを外部ツールとして使えます。`--` の後に実行ファイルと固定引数を並べます。モデルが指定するのは文字列 `input` だけです。
 
 ```powershell
-go build -o toolpipe.exe ./tools/toolpipe
+go build -o toolpipe.exe ./cmd/toolpipe
 .\toolpipe.exe --name powershell -- pwsh -NoProfile -NonInteractive -Command - describe
 '{"input":"Write-Output 42\n"}' | .\toolpipe.exe -- pwsh -NoProfile -NonInteractive -Command - call
 ```
@@ -324,7 +330,7 @@ go build -o toolpipe.exe ./tools/toolpipe
 `--root` 内の JPEG・PNG・GIF（先頭フレーム）を読み、JPEG を1枚返します。画像をモデルに送るには、次節の画像添付を有効にしてください。
 
 ```powershell
-go build -o view_image.exe ./tools/view_image
+go build -o view_image.exe ./cmd/view_image
 .\view_image.exe --root ./workspace describe
 '{"path":"photos/cat.png"}' | .\view_image.exe --root ./workspace call
 ```
