@@ -16,7 +16,7 @@ func TestWriteFile(t *testing.T) {
 	}
 	invoke := func(input string, args ...string) (string, error) {
 		var buf strings.Builder
-		err := run(append([]string{"--root", root}, args...), strings.NewReader(input), &buf)
+		err := run(append([]string{"--root", root}, invokeTool("write", args)...), strings.NewReader(input), &buf)
 		return buf.String(), err
 	}
 	for _, overwrite := range []bool{false, true} {

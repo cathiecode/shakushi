@@ -33,7 +33,7 @@ func TestSearch(t *testing.T) {
 		t.Helper()
 		var buf bytes.Buffer
 		args := append([]string{"--root", root, "--max-file-bytes", "64"}, flags...)
-		if err := run(append(args, "call"), strings.NewReader(input), &buf); err != nil {
+		if err := run(append(args, "search", "call"), strings.NewReader(input), &buf); err != nil {
 			t.Fatal(err)
 		}
 		return buf.String()
@@ -63,7 +63,7 @@ func TestSearch(t *testing.T) {
 		t.Fatal("wrong page key")
 	}
 	for _, input := range []string{`{}`, `{"query":"x","path":".."}`, `{"query":"[","regex":true}`, `{"query":"x","include":["["]}`, `{"query":"x","offset":0}`, `{"query":"x"} {}`} {
-		if run([]string{"--root", root, "call"}, strings.NewReader(input), &bytes.Buffer{}) == nil {
+		if run([]string{"--root", root, "search", "call"}, strings.NewReader(input), &bytes.Buffer{}) == nil {
 			t.Error(input)
 		}
 	}

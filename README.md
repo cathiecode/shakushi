@@ -41,7 +41,7 @@ $env:OPENAI_MODEL = 'qwen3'
 .\shakushi.exe prompt.md
 git diff | .\shakushi.exe --config reviewer.json review.md
 git diff | .\shakushi.exe -c 'コミットメッセージを生成して'
-.\shakushi.exe --system '日本語で簡潔に答えてください。' --tool 'read_file.exe --root "C:\My Documents"' --verbose
+.\shakushi.exe --system '日本語で簡潔に答えてください。' --tool 'fstools.exe --root "C:\My Documents" read' --verbose
 ```
 
 API 接続設定は同じ設定ファイルの `inference` にまとめます。旧形式のトップレベルの `model`、`base_url`、`api_key` は `inference` の中に移してください。JSON の指定が環境変数より優先されます。
@@ -102,7 +102,7 @@ API 接続設定は同じ設定ファイルの `inference` にまとめます。
   "tool_timeout": 60,
   "verbose": false,
   "timestamp": false,
-  "tools": [["read_file.exe", "--root", "C:\\My Documents"]]
+  "tools": [["fstools.exe", "--root", "C:\\My Documents", "read"]]
 }
 ```
 
@@ -133,7 +133,7 @@ JSON の `tools`（実行ファイルと固定引数）と `observation.db` で�
 
 ```json
 {
-  "tools": [["${configDir}/tools/read_file.exe", "--root", ".", "--observe"]],
+  "tools": [["${configDir}/tools/fstools.exe", "--root", ".", "--observe", "read"]],
   "observation": {"db": "${configDir}/observations.db"}
 }
 ```
@@ -184,8 +184,8 @@ JSON の `tools`（実行ファイルと固定引数）と `observation.db` で�
     "max_entries": 1000
   },
   "tools": [
-    ["./list_directory.exe", "--root", "./sandbox/workspace", "--observe"],
-    ["./read_file.exe", "--root", "./sandbox/workspace", "--observe"]
+    ["./fstools.exe", "--root", "./sandbox/workspace", "--observe", "list"],
+    ["./fstools.exe", "--root", "./sandbox/workspace", "--observe", "read"]
   ]
 }
 ```
@@ -226,15 +226,22 @@ DB の親ディレクトリは事前に作成してください。起動時に D
 
 キーが空・複数・未指定、実行失敗、stdout の上限超過の場合は保存しません。stderr は比較しません。起動時に DB を開閉できなければ、ツールの登録前に終了コード1で終了します。観測中に DB の開閉や読み書きに失敗した場合はターンを中断し、ワンショットでは終了コード1で終了、REPL では入力待ちに戻ります。
 
-## read_file
+## fstools
+
+ファイル操作は 1 つの実行ファイルにまとめています。操作ごとに `fstools --root DIR [options] 操作名` を独立したツールとして登録します。操作名は固定引数で、モデルから変更できません。各操作で使用できないオプションはエラーになります。
+
+```powershell
+go build -o fstools.exe ./cmd/fstools
+```
+
+## read_file (read)
 
 付属の外部ツールをビルドし、PowerShell から単体で試せます。
 
 ```powershell
-go build -o read_file.exe ./cmd/read_file
-.\read_file.exe --root . describe
-'{"path":"README.md","offset":1,"limit":5}' | .\read_file.exe --root . call
-.\shakushi.exe --tool '.\read_file.exe --root ./cmd/read_file' -c 'main.go を要約して'
+.\fstools.exe --root . read describe
+'{"path":"README.md","offset":1,"limit":5}' | .\fstools.exe --root . read call
+.\shakushi.exe --tool '.\fstools.exe --root ./cmd/fstools read' -c 'read.go を要約して'
 ```
 
 `--root` は必須です。モデルはルートからの相対パス `path` と、任意の開始行 `offset`（1 始まり）、最大行数 `limit` を指定できます。通常ファイルのみを開き、読み取り対象の行が UTF-8 として不正な場合や NUL を含む場合はエラーになります。
@@ -246,23 +253,22 @@ go build -o read_file.exe ./cmd/read_file
 ```json
 {
   "tools": [
-    ["./read_file.exe", "--root", "./src", "--name", "read_source", "--description", "ソースコードを読む"],
-    ["./read_file.exe", "--root", "./docs", "--name", "read_docs", "--description", "設計資料を読む"]
+    ["./fstools.exe", "--root", "./src", "--name", "read_source", "--description", "ソースコードを読む", "read"],
+    ["./fstools.exe", "--root", "./docs", "--name", "read_docs", "--description", "設計資料を読む", "read"]
   ]
 }
 ```
 
 ルート内の設定ファイルや隠しファイルも読み取れます。API キーなどを置いていないディレクトリを指定してください。
 
-## list_directory
+## list_directory (list)
 
 指定したルートからの相対パスを、各階層で名前順に並べて深さ優先で表示します。`read_file` と同じルートを指定すると、表示されたファイルのパスをそのまま読み取りに使えます。
 
 ```powershell
-go build -o list_directory.exe ./cmd/list_directory
-.\list_directory.exe --root ./tools describe
-'{"depth":2,"exclude":["*_test.go"]}' | .\list_directory.exe --root ./tools call
-.\shakushi.exe --tool './list_directory.exe --root ./tools' --tool './read_file.exe --root ./tools' -c '各ツールの実装を要約して'
+.\fstools.exe --root ./tools list describe
+'{"depth":2,"exclude":["*_test.go"]}' | .\fstools.exe --root ./tools list call
+.\shakushi.exe --tool './fstools.exe --root ./tools list' --tool './fstools.exe --root ./tools read' -c '各ツールの実装を要約して'
 ```
 
 `--root` は必須です。`--name`（既定 list_directory）、`--description`、`--max-depth`（既定 3）、`--max-bytes`（既定 61440、範囲 1～65408）を起動時に指定できます。
@@ -281,14 +287,13 @@ go build -o list_directory.exe ./cmd/list_directory
 
 `exclude` に一致するディレクトリは配下も探索しません。これは一覧のフィルターで、モデルが別の呼び出しで直接パスを指定したり、`read_file` で読み取ったりすることは制限しません。
 
-## search_file
+## search_file (search)
 
 `--root` 配下の UTF-8 テキストを再帰検索し、一致した行を `相対パス:行番号: 本文` の形式で返します。同じルートを指定した `read_file` にパスと行番号を渡すと、周辺の行も読めます。
 
 ```powershell
-go build -o search_file.exe ./cmd/search_file
-.\search_file.exe --root . describe
-'{"query":"TODO","include":["*.go"],"exclude":[".git","vendor"],"limit":10}' | .\search_file.exe --root . call
+.\fstools.exe --root . search describe
+'{"query":"TODO","include":["*.go"],"exclude":[".git","vendor"],"limit":10}' | .\fstools.exe --root . search call
 ```
 
 | モデル側の引数 | 動作 |
@@ -312,16 +317,15 @@ go build -o search_file.exe ./cmd/search_file
 - `--max-line-bytes`（既定 1024、最小 10）は省略記号を含む行本文の表示上限です。行全体を検索し、最初の一致の周辺を表示します。一致部分だけで上限を超える場合はその先頭を優先します。
 - `--max-bytes`（既定 61440、範囲 1～65408）はパス・行番号・改行を含む検索結果の上限です。末尾の案内は別枠です。`--observe` 時は最大 65280 バイトで、検索条件、ページ範囲、サイズ上限を観測キーに含めます。
 
-## write_file
+## write_file (write)
 
 UTF-8 テキストを指定したルート内に直接書き込みます。既定では新規作成だけを許可します。
 
 ```powershell
-go build -o write_file.exe ./cmd/write_file
 New-Item -ItemType Directory -Force ./output
-.\write_file.exe --root ./output describe
-'{"path":"notes/hello.txt","content":"Hello!\n"}' | .\write_file.exe --root ./output call
-.\shakushi.exe --tool './write_file.exe --root ./output' -c '短い挨拶を greeting.txt に保存して'
+.\fstools.exe --root ./output write describe
+'{"path":"notes/hello.txt","content":"Hello!\n"}' | .\fstools.exe --root ./output write call
+.\shakushi.exe --tool './fstools.exe --root ./output write' -c '短い挨拶を greeting.txt に保存して'
 ```
 
 モデルが渡す引数は相対パス `path` と全文 `content` の2つで、両方とも必須です。空文字列も指定できます。改行は入力どおりに保存します。`--root` には既存のディレクトリを指定し、その配下で不足している親ディレクトリは自動作成します。
@@ -330,14 +334,13 @@ New-Item -ItemType Directory -Force ./output
 
 **既存ファイルの内容を置き換えるには、起動時に明示的に `--overwrite` を付けます。** 追記やバックアップは行いません。直接書き込むため、中断や書き込みエラーでファイルが空になったり、一部だけ書き込まれたりする場合があります。
 
-## edit_file
+## edit_file (edit)
 
 既存の UTF-8 ファイルを1回につき1か所、行単位で直接編集します。
 
 ```powershell
-go build -o edit_file.exe ./cmd/edit_file
-.\edit_file.exe --root ./output describe
-'{"path":"notes/hello.txt","line":1,"old":["Hello!"],"new":["こんにちは！"]}' | .\edit_file.exe --root ./output call
+.\fstools.exe --root ./output edit describe
+'{"path":"notes/hello.txt","line":1,"old":["Hello!"],"new":["こんにちは！"]}' | .\fstools.exe --root ./output edit call
 ```
 
 `--root` は必須です。`--name`、`--description`、`--max-bytes`（編集前後それぞれ既定 1 MiB）を指定できます。
@@ -373,14 +376,13 @@ go build -o toolpipe.exe ./cmd/toolpipe
 - **`--cwd` は初期作業ディレクトリの指定です。アクセス範囲は制限しません。** 省略時は作業ディレクトリを継承します。シェルや Python を登録すると、モデルは実行ユーザーの権限で任意のコードを実行できます。
 - toolpipe は SIGINT を受けても子の終了を待ちます。端末から子にも届く場合があるため、SIGINT は転送しません。Unix 系では SIGTERM を直下の子に転送し、子がシグナルで終了した場合は `128 + シグナル番号` で終了します。Windows では toolpipe を強制終了しても起動先のプロセスが残る場合があります。
 
-## view_image
+## view_image (view)
 
 `--root` 内の JPEG・PNG・GIF（先頭フレーム）を読み、JPEG を1枚返します。画像をモデルに送るには、次節の画像添付を有効にしてください。
 
 ```powershell
-go build -o view_image.exe ./cmd/view_image
-.\view_image.exe --root ./workspace describe
-'{"path":"photos/cat.png"}' | .\view_image.exe --root ./workspace call
+.\fstools.exe --root ./workspace view describe
+'{"path":"photos/cat.png"}' | .\fstools.exe --root ./workspace view call
 ```
 
 - モデルが指定するのは相対パス `path` のみです。起動時に `--name` と `--description` を変更できます。
@@ -402,7 +404,7 @@ go build -o view_image.exe ./cmd/view_image
     }
   },
   "tools": [
-    ["./view_image.exe", "--root", "${configDir}/workspace"]
+    ["./fstools.exe", "--root", "${configDir}/workspace", "view"]
   ]
 }
 ```

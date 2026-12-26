@@ -12,7 +12,7 @@ func TestEdit(t *testing.T) {
 	root := t.TempDir()
 	file := filepath.Join(root, "file")
 	var out strings.Builder
-	if err := run([]string{"--root", root, "describe"}, nil, &out); err != nil || !json.Valid([]byte(out.String())) {
+	if err := run([]string{"--root", root, "edit", "describe"}, nil, &out); err != nil || !json.Valid([]byte(out.String())) {
 		t.Fatal(err, out.String())
 	}
 	for _, tc := range []struct {
@@ -40,7 +40,7 @@ func TestEdit(t *testing.T) {
 				t.Fatal(err)
 			}
 			input := `{"path":"file","line":` + tc.input + "}"
-			err := run([]string{"--root", root, "--max-bytes", "16", "call"}, strings.NewReader(input), &out)
+			err := run([]string{"--root", root, "--max-bytes", "16", "edit", "call"}, strings.NewReader(input), &out)
 			if (err != nil) != tc.fail {
 				t.Fatalf("unexpected result: %v", err)
 			}

@@ -1,4 +1,3 @@
-// Command search_file searches UTF-8 files for shakushi.
 package main
 
 import (
@@ -6,21 +5,15 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
 	"path"
-	"path/filepath"
 	"regexp"
-	"strings"
 	"unicode/utf8"
 )
 
-const maxBytes = (64 << 10) - 128 // Leave room for the continuation message.
-
-type request struct {
+type searchRequest struct {
 	Path       string   `json:"path"`
 	Query      string   `json:"query"`
 	Regex      bool     `json:"regex"`
@@ -31,32 +24,17 @@ type request struct {
 	Exclude    []string `json:"exclude"`
 }
 
-func main() {
-	if err := run(os.Args[1:], os.Stdin, os.Stdout); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return
-		}
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-}
+func (c *command) runSearch(args []string, in io.Reader, out io.Writer) error {
+	observe := c.Bool("observe", false, "emit a shakushi observation key")
 
-func run(args []string, in io.Reader, out io.Writer) error {
-	flags := flag.NewFlagSet("search_file", flag.ContinueOnError)
-	observe := flags.Bool("observe", false, "emit a shakushi observation key")
-	dir := flags.String("root", "", "required root directory")
-	name := flags.String("name", "search_file", "tool name")
-	desc := flags.String("description", "Search UTF-8 files recursively. Returns path:line: text once per matching line. Continue with the indicated offset.", "tool description")
-	size := flags.Int("max-bytes", 60<<10, "maximum bytes of results per response")
-	fileSize := flags.Int64("max-file-bytes", 8<<20, "maximum file size in bytes")
-	lineSize := flags.Int("max-line-bytes", 1024, "maximum displayed bytes per matching line, including ellipses")
-	if err := flags.Parse(args); err != nil {
+	size := c.Int("max-bytes", 60<<10, "maximum bytes of results per response")
+	fileSize := c.Int64("max-file-bytes", 8<<20, "maximum file size in bytes")
+	lineSize := c.Int("max-line-bytes", 1024, "maximum displayed bytes per matching line, including ellipses")
+	root, err := c.open(args, "search_file", "Search UTF-8 files recursively. Returns path:line: text once per matching line. Continue with the indicated offset.")
+	if err != nil {
 		return err
 	}
-	sub := flags.Arg(0)
-	if *dir == "" || flags.NArg() != 1 || (sub != "describe" && sub != "call") {
-		return errors.New("usage: search_file --root DIR [options] describe|call")
-	}
+	defer root.Close()
 	if *size < 1 || *size > maxBytes {
 		return fmt.Errorf("--max-bytes must be between 1 and %d", maxBytes)
 	}
@@ -66,18 +44,11 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	if *lineSize < 10 {
 		return errors.New("--max-line-bytes must be at least 10")
 	}
-	if !regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`).MatchString(*name) {
-		return errors.New("invalid tool name")
-	}
-	root, err := os.OpenRoot(*dir)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	if sub == "describe" {
-		*desc += fmt.Sprintf(" Skips symlinks, binary files and files over %d bytes. Long lines are clipped to %d bytes.", *fileSize, *lineSize)
+
+	if c.action == "describe" {
+		c.desc += fmt.Sprintf(" Skips symlinks, binary files and files over %d bytes. Long lines are clipped to %d bytes.", *fileSize, *lineSize)
 		return json.NewEncoder(out).Encode(map[string]any{
-			"name": *name, "description": *desc,
+			"name": c.name, "description": c.desc,
 			"parameters": map[string]any{
 				"type": "object", "required": []string{"query"}, "additionalProperties": false,
 				"properties": map[string]any{
@@ -93,13 +64,11 @@ func run(args []string, in io.Reader, out io.Writer) error {
 			},
 		})
 	}
-	req := &request{Path: ".", Offset: 1, Limit: 100}
-	dec := json.NewDecoder(in)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
+	req := &searchRequest{Path: ".", Offset: 1, Limit: 100}
+	if err := decode(in, &req); err != nil {
 		return err
 	}
-	if req == nil || dec.Decode(new(any)) != io.EOF {
+	if req == nil {
 		return errors.New("expected one JSON object")
 	}
 
@@ -124,21 +93,9 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if !filepath.IsLocal(req.Path) {
-		return errors.New("expected a local relative directory")
-	}
-	start := filepath.ToSlash(filepath.Clean(req.Path))
-	// A caller may explicitly name a link or a directory below one.
-	current := "."
-	for _, part := range strings.Split(start, "/") {
-		current = path.Join(current, part)
-		info, err := root.Lstat(current)
-		if err != nil {
-			return err
-		}
-		if !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
-			return fmt.Errorf("%s is not a directory or is a symlink", current)
-		}
+	start, err := directory(root, req.Path)
+	if err != nil {
+		return err
 	}
 	if *observe {
 		*size = min(*size, (64<<10)-256)
@@ -146,7 +103,7 @@ func run(args []string, in io.Reader, out io.Writer) error {
 
 	req.Path = start
 	tree := root.FS()
-	p := page{req: req, budget: *size, lineSize: *lineSize, re: re}
+	p := searchPage{req: req, budget: *size, lineSize: *lineSize, re: re}
 	err = fs.WalkDir(tree, start, func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -184,7 +141,7 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	}
 	if *observe {
 		key, _ := json.Marshal([]any{req, *size, *fileSize, *lineSize})
-		fmt.Fprintf(out, "@17beac95-1546-4a08-9497-d4aac0f14db1-Shakushi-Observation-Key: search:%x\n", sha256.Sum256(key))
+		fmt.Fprintf(out, observationHeader+"search:%x\n", sha256.Sum256(key))
 	}
 	_, err = p.buf.WriteTo(out)
 	return err
@@ -199,15 +156,15 @@ func matches(patterns []string, name string) bool {
 	return false
 }
 
-type page struct {
-	req                                      *request
+type searchPage struct {
+	req                                      *searchRequest
 	re                                       *regexp.Regexp
 	budget, lineSize, seen, written, skipped int
 	more                                     bool
 	buf                                      bytes.Buffer
 }
 
-func (p *page) search(tree fs.FS, name string, maxFile int64) error {
+func (p *searchPage) search(tree fs.FS, name string, maxFile int64) error {
 	f, err := tree.Open(name)
 	if err != nil {
 		return err

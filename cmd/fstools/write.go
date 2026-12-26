@@ -1,62 +1,36 @@
-// Command write_file writes UTF-8 text directly under a configured root.
 package main
 
 import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 )
 
-func main() {
-	if err := run(os.Args[1:], os.Stdin, os.Stdout); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return
-		}
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-}
-
-func run(args []string, in io.Reader, out io.Writer) error {
-	flags := flag.NewFlagSet("write_file", flag.ContinueOnError)
-	dir := flags.String("root", "", "required root directory")
-	name := flags.String("name", "write_file", "tool name")
-	desc := flags.String("description", "Write UTF-8 text to a relative path, creating missing parent directories.", "tool description")
-	size := flags.Int64("max-bytes", 1<<20, "maximum UTF-8 content size in bytes")
-	overwrite := flags.Bool("overwrite", false, "allow replacing existing file contents")
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	sub := flags.Arg(0)
-	if *dir == "" || flags.NArg() != 1 || (sub != "describe" && sub != "call") {
-		return errors.New("usage: write_file --root DIR [options] describe|call")
-	}
-	if *size < 1 {
-		return errors.New("--max-bytes must be positive")
-	}
-	if !regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`).MatchString(*name) {
-		return errors.New("invalid tool name")
-	}
-	root, err := os.OpenRoot(*dir)
+func (c *command) runWrite(args []string, in io.Reader, out io.Writer) error {
+	size := c.Int64("max-bytes", 1<<20, "maximum UTF-8 content size in bytes")
+	overwrite := c.Bool("overwrite", false, "allow replacing existing file contents")
+	root, err := c.open(args, "write_file", "Write UTF-8 text to a relative path, creating missing parent directories.")
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	if sub == "describe" {
+	if *size < 1 {
+		return errors.New("--max-bytes must be positive")
+	}
+
+	if c.action == "describe" {
 		policy := "Only new files may be created."
 		if *overwrite {
 			policy = "Existing files will be overwritten."
 		}
 		return json.NewEncoder(out).Encode(map[string]any{
-			"name": *name, "description": fmt.Sprintf("%s %s Maximum %d bytes.", *desc, policy, *size),
+			"name": c.name, "description": fmt.Sprintf("%s %s Maximum %d bytes.", c.desc, policy, *size),
 			"parameters": map[string]any{
 				"type": "object", "required": []string{"path", "content"}, "additionalProperties": false,
 				"properties": map[string]any{
@@ -86,14 +60,10 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		Path    string  `json:"path"`
 		Content *string `json:"content"`
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
+	if err := decode(bytes.NewReader(data), &req); err != nil {
 		return err
 	}
-	if dec.Decode(new(any)) != io.EOF {
-		return errors.New("expected one JSON object")
-	}
+
 	if req.Content == nil {
 		return errors.New("content is required")
 	}

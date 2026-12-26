@@ -26,7 +26,7 @@ func TestReadFile(t *testing.T) {
 	write("../outside", "private")
 	invoke := func(input string, args ...string) (string, error) {
 		var out strings.Builder
-		err := run(append([]string{"--root", root}, args...), strings.NewReader(input), &out)
+		err := run(append([]string{"--root", root}, invokeTool("read", args)...), strings.NewReader(input), &out)
 		return out.String(), err
 	}
 	for _, name := range []string{"read_source", "read_docs"} {
@@ -50,7 +50,7 @@ func TestReadFile(t *testing.T) {
 	if got, err := invoke(`{"path":"text"}`, "--max-bytes", "7", "call"); err != nil || got != "1: 猫\n[More lines available. Next offset: 2]\n" {
 		t.Error(got, err)
 	}
-	abs, _ := json.Marshal(request{filepath.Join(root, "text"), 1, 1})
+	abs, _ := json.Marshal(readRequest{filepath.Join(root, "text"), 1, 1})
 	for _, input := range []string{string(abs), `{"path":"../outside"}`, `{"path":"."}`, `{"path":"binary"}`, `{"path":"bad"}`, `{"path":"long"}`, `{"path":"text","limit":0}`, `{"path":"text","offset":-1}`, `{"path":"text","root":".."}`, `{}`} {
 		if got, err := invoke(input, "call"); err == nil || got != "" {
 			t.Error(input, got, err)

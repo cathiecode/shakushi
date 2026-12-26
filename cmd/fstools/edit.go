@@ -1,68 +1,43 @@
-// Command edit_file applies one checked line edit to an existing text file.
 package main
 
 import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 )
 
-type request struct {
+type editRequest struct {
 	Path string    `json:"path"`
 	Line int       `json:"line"`
 	Old  []*string `json:"old"`
 	New  []*string `json:"new"`
 }
 
-func main() {
-	if err := run(os.Args[1:], os.Stdin, os.Stdout); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return
-		}
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-}
+func (c *command) runEdit(args []string, in io.Reader, out io.Writer) error {
 
-func run(args []string, in io.Reader, out io.Writer) error {
-	flags := flag.NewFlagSet("edit_file", flag.ContinueOnError)
-	dir := flags.String("root", "", "required root directory")
-	name := flags.String("name", "edit_file", "tool name")
-	desc := flags.String("description", "Edit an existing UTF-8 file at a 1-based line. Supply whole lines without line numbers or newline characters.", "tool description")
-	size := flags.Int64("max-bytes", 1<<20, "maximum file bytes before and after editing")
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	sub := flags.Arg(0)
-	if *dir == "" || flags.NArg() != 1 || (sub != "describe" && sub != "call") {
-		return errors.New("usage: edit_file --root DIR [options] describe|call")
-	}
-	if *size < 1 || *size > (math.MaxInt64-65536)/12 {
-		return errors.New("invalid --max-bytes")
-	}
-	if !regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`).MatchString(*name) {
-		return errors.New("invalid tool name")
-	}
-	root, err := os.OpenRoot(*dir)
+	size := c.Int64("max-bytes", 1<<20, "maximum file bytes before and after editing")
+	root, err := c.open(args, "edit_file", "Edit an existing UTF-8 file at a 1-based line. Supply whole lines without line numbers or newline characters.")
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	if sub == "describe" {
+	if *size < 1 || *size > (math.MaxInt64-65536)/12 {
+		return errors.New("invalid --max-bytes")
+	}
+
+	if c.action == "describe" {
 		lines := func(help string) any {
 			return map[string]any{"type": "array", "items": map[string]string{"type": "string"}, "description": help}
 		}
 		return json.NewEncoder(out).Encode(map[string]any{
-			"name": *name, "description": *desc,
+			"name": c.name, "description": c.desc,
 			"parameters": map[string]any{
 				"type": "object", "required": []string{"path", "line", "old", "new"}, "additionalProperties": false,
 				"properties": map[string]any{
@@ -74,7 +49,7 @@ func run(args []string, in io.Reader, out io.Writer) error {
 			},
 		})
 	}
-	var req request
+	var req editRequest
 	bound := 12*(*size) + 65536
 	data, err := io.ReadAll(io.LimitReader(in, bound))
 	if err != nil {
@@ -86,14 +61,10 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	if !utf8.Valid(data) {
 		return errors.New("expected UTF-8 JSON")
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
+	if err := decode(bytes.NewReader(data), &req); err != nil {
 		return err
 	}
-	if dec.Decode(new(any)) != io.EOF {
-		return errors.New("expected one JSON object")
-	}
+
 	if !filepath.IsLocal(req.Path) || req.Line < 1 || req.Old == nil || req.New == nil {
 		return errors.New("expected relative path, positive line and both old and new arrays")
 	}
@@ -111,7 +82,7 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	return err
 }
 
-func edit(root *os.Root, req request, size int64) (err error) {
+func edit(root *os.Root, req editRequest, size int64) (err error) {
 	info, err := root.Lstat(req.Path)
 	if err != nil {
 		return err
@@ -161,7 +132,7 @@ func edit(root *os.Root, req request, size int64) (err error) {
 }
 
 // Keep untouched lines byte-for-byte, including their line endings.
-func splice(text string, req request) (string, error) {
+func splice(text string, req editRequest) (string, error) {
 	body := strings.TrimPrefix(text, "\ufeff")
 	bom := text[:len(text)-len(body)]
 	lines := strings.SplitAfter(body, "\n")

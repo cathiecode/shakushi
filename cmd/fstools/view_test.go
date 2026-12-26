@@ -19,7 +19,7 @@ func TestViewImage(t *testing.T) {
 	dir := t.TempDir()
 	args := []string{"--root", dir, "--max-dimension", "40"}
 	var out bytes.Buffer
-	if err := run(append(args, "--name", "photo", "--description", "test", "describe"), strings.NewReader(""), &out); err != nil {
+	if err := run(append(args, "--name", "photo", "--description", "test", "view", "describe"), strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}
 	var spec struct{ Name, Description string }
@@ -45,7 +45,7 @@ func TestViewImage(t *testing.T) {
 			t.Fatal(err)
 		}
 		out.Reset()
-		if err = run(append(args, "call"), strings.NewReader(`{"path":"photo"}`), &out); err != nil {
+		if err = run(append(args, "view", "call"), strings.NewReader(`{"path":"photo"}`), &out); err != nil {
 			t.Fatal(err)
 		}
 		text, payload, ok := strings.Cut(out.String(), header)
@@ -66,7 +66,7 @@ func TestViewImage(t *testing.T) {
 	}
 	for _, input := range []string{`{"path":"../outside"}`, `{"path":"."}`, `{"path":"photo","extra":1}`, `{"path":"photo"} {}`} {
 		out.Reset()
-		if err := run(append(args, "call"), strings.NewReader(input), &out); err == nil || out.Len() != 0 {
+		if err := run(append(args, "view", "call"), strings.NewReader(input), &out); err == nil || out.Len() != 0 {
 			t.Fatal(input)
 		}
 	}
