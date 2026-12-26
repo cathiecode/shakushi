@@ -12,7 +12,7 @@ func invokeTool(op string, args []string) []string {
 
 func TestOperations(t *testing.T) {
 	root := t.TempDir()
-	for op, name := range map[string]string{"read": "read_file", "write": "write_file", "list": "list_directory", "edit": "edit_file", "search": "search_file", "view": "view_image"} {
+	for op, name := range map[string]string{"read": "read_file", "write": "write_file", "list": "list_directory", "edit": "edit_file", "search": "search_file"} {
 		var buf bytes.Buffer
 		if err := run([]string{"--root", root, op, "describe"}, nil, &buf); err != nil {
 			t.Fatal(err)

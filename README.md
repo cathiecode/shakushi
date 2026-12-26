@@ -400,13 +400,14 @@ go build -o toolpipe.exe ./cmd/toolpipe
 - **`--cwd` は初期作業ディレクトリの指定です。アクセス範囲は制限しません。** 省略時は作業ディレクトリを継承します。シェルや Python を登録すると、モデルは実行ユーザーの権限で任意のコードを実行できます。
 - toolpipe は SIGINT を受けても子の終了を待ちます。端末から子にも届く場合があるため、SIGINT は転送しません。Unix 系では SIGTERM を直下の子に転送し、子がシグナルで終了した場合は `128 + シグナル番号` で終了します。Windows では toolpipe を強制終了しても起動先のプロセスが残る場合があります。
 
-## view_image (view)
+## view_image
 
 `--root` 内の JPEG・PNG・GIF（先頭フレーム）を読み、JPEG を1枚返します。画像をモデルに送るには、次節の画像添付を有効にしてください。
 
 ```powershell
-.\fstools.exe --root ./workspace view describe
-'{"path":"photos/cat.png"}' | .\fstools.exe --root ./workspace view call
+go build -o view_image.exe ./cmd/view_image
+.\view_image.exe --root ./workspace describe
+'{"path":"photos/cat.png"}' | .\view_image.exe --root ./workspace call
 ```
 
 - モデルが指定するのは相対パス `path` のみです。起動時に `--name` と `--description` を変更できます。
@@ -428,7 +429,7 @@ go build -o toolpipe.exe ./cmd/toolpipe
     }
   },
   "tools": [
-    ["./fstools.exe", "--root", "${configDir}/workspace", "view"]
+    ["./view_image.exe", "--root", "${configDir}/workspace"]
   ]
 }
 ```

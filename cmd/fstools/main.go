@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-const usage = "usage: fstools --root DIR [options] read|write|edit|list|search|view|copy|move|delete describe|call"
+const usage = "usage: fstools --root DIR [options] read|write|edit|list|search|copy|move|delete describe|call"
 const observationHeader = "@17beac95-1546-4a08-9497-d4aac0f14db1-Shakushi-Observation-Key: "
 
 func main() {
@@ -51,8 +51,6 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		return c.runList(args, in, out)
 	case "search":
 		return c.runSearch(args, in, out)
-	case "view":
-		return c.runView(args, in, out)
 	case "copy", "move":
 		return c.transfer(op, args, in, out)
 	case "delete":

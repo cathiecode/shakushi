@@ -1,3 +1,4 @@
+// Command view_image returns a bounded JPEG attachment to shakushi.
 package main
 
 import (
@@ -5,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"image"
 	_ "image/gif"
@@ -14,6 +16,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 
 	"golang.org/x/image/draw"
 )
@@ -24,25 +27,44 @@ const (
 	maxPixels = 40_000_000
 )
 
-func (c *command) runView(args []string, in io.Reader, out io.Writer) error {
+func main() {
+	if err := run(os.Args[1:], os.Stdin, os.Stdout); err != nil && !errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
 
-	dimension := c.Int("max-dimension", 1536, "maximum output width or height in pixels")
-	budget := c.Int("max-bytes", 1<<20, "maximum Base64 payload bytes")
-	root, err := c.open(args, "view_image", "View a JPEG, PNG or GIF (first frame) relative to the configured root. Returns a potentially resized JPEG.")
-	if err != nil {
+func run(args []string, in io.Reader, out io.Writer) error {
+	flags := flag.NewFlagSet("view_image", flag.ContinueOnError)
+	dir := flags.String("root", "", "required directory for relative paths")
+	name := flags.String("name", "view_image", "tool name")
+	desc := flags.String("description", "View a JPEG, PNG or GIF (first frame) relative to the configured root. Returns a potentially resized JPEG.", "tool description")
+	dimension := flags.Int("max-dimension", 1536, "maximum output width or height in pixels")
+	budget := flags.Int("max-bytes", 1<<20, "maximum Base64 payload bytes")
+	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	defer root.Close()
+	sub := flags.Arg(0)
+	if *dir == "" || flags.NArg() != 1 || (sub != "describe" && sub != "call") {
+		return errors.New("usage: view_image --root DIR [options] describe|call")
+	}
 	if *dimension < 1 || *dimension > 65535 {
 		return errors.New("--max-dimension must be between 1 and 65535")
 	}
 	if *budget < 1 {
 		return errors.New("--max-bytes must be positive")
 	}
-
-	if c.action == "describe" {
+	if !regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`).MatchString(*name) {
+		return errors.New("invalid tool name")
+	}
+	root, err := os.OpenRoot(*dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if sub == "describe" {
 		return json.NewEncoder(out).Encode(map[string]any{
-			"name": c.name, "description": c.desc,
+			"name": *name, "description": *desc,
 			"parameters": map[string]any{"type": "object", "required": []string{"path"}, "additionalProperties": false,
 				"properties": map[string]any{"path": map[string]string{"type": "string", "description": "Relative file path"}}},
 		})
@@ -50,10 +72,12 @@ func (c *command) runView(args []string, in io.Reader, out io.Writer) error {
 	var req struct {
 		Path string `json:"path"`
 	}
-	if err := decode(in, &req); err != nil {
+	dec := json.NewDecoder(in)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
 		return err
 	}
-	if !filepath.IsLocal(req.Path) {
+	if dec.Decode(new(any)) != io.EOF || !filepath.IsLocal(req.Path) {
 		return errors.New("expected one JSON object with a local relative path")
 	}
 	src, err := readImage(root, req.Path)
