@@ -27,6 +27,7 @@ func run() int {
 	flag.Func("c", "run one prompt and exit", func(s string) error { prompt = s; once = true; return nil })
 	flag.Func("tool", "external tool with fixed arguments (repeatable)", func(s string) error { commands = append(commands, s); return nil })
 	path := flag.String("config", "", "JSON configuration file")
+	model := flag.String("model", "", "model name (overrides inference.model and OPENAI_MODEL)")
 	system := flag.String("system", "", "literal system prompt")
 	summaryPrompt := flag.String("summary-prompt", "", "literal prompt for automatic summaries")
 	flag.IntVar(&a.steps, "max-steps", 20, "maximum API requests per turn")
@@ -49,6 +50,8 @@ func run() int {
 	}
 	flag.Visit(func(f *flag.Flag) {
 		switch f.Name {
+		case "model":
+			cfg.Inference.Model = *model
 		case "system":
 			cfg.System = system
 		case "summary-prompt":
@@ -106,7 +109,7 @@ func run() int {
 	}
 	a.url = base + "/chat/completions"
 	if a.model == "" {
-		return fail(2, errors.New("set inference.model or OPENAI_MODEL"))
+		return fail(2, errors.New("set --model, inference.model or OPENAI_MODEL"))
 	}
 	var promptText string
 	if cfg.Observation.DB != "" {

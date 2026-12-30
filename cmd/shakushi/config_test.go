@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -91,6 +92,30 @@ func TestLiteralSystem(t *testing.T) {
 		if out, err := exec.Command(os.Args[0], args...).CombinedOutput(); err != nil {
 			t.Fatal(err, string(out))
 		}
+	}
+}
+
+func TestModelFlag(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Model string }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Model != "cli-model" {
+			t.Errorf("model = %q, decode error = %v", body.Model, err)
+		}
+		w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer srv.Close()
+	t.Setenv("OPENAI_BASE_URL", srv.URL)
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_MODEL", "env")
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"inference":{"model":"configured"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(os.Args[0], "cli", "--model", "cli-model", "--config", path, "-c", "ask").CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	if out, err := exec.Command(os.Args[0], "cli", "--config", path, "--model=", "-c", "ask").CombinedOutput(); err == nil || !strings.Contains(string(out), "set --model") {
+		t.Fatal(err, string(out))
 	}
 }
 

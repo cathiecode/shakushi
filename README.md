@@ -9,7 +9,7 @@
 - 独特な記憶モデル: しっかり記憶させたいことはMEMORY.mdに書かせるでしょう。それは簡単です。でも、昨日と今日で起きた環境の変化は？改めて注意する必要があります。もちろんデフォルトでオフです。
 
 ## なぜ？
-- 新しいLLMとおしゃべりしたい？: `OPENAI_MODEL=bleedingedge-30b-a4b shakushi --config router.shakushiconf.json`
+- 新しいLLMとおしゃべりしたい？: `shakushi --config router.shakushiconf.json --model bleedingedge-30b-a4b`
 - いつものタスクをして、終わったら終了: `shakushi --config daily.shakushiconf.json DAILY_TASK.md`
 - そのままデプロイできます: `0 0 * * * shakushi --config daily.shakushiconf.json DAILY_TASK.md`
 - スレッドを切りたくなったら: `Ctrl-C ↑ Enter`。十分でしょう？
@@ -49,7 +49,7 @@ API 接続設定は同じ設定ファイルの `inference` にまとめます。
 | inference 内の項目 | 環境変数 | 用途 |
 |---|---|---|
 | `type` | — | 現在は `openai-chat-completions` のみ。省略時も同じ |
-| `model` | `OPENAI_MODEL` | モデル名（いずれかで指定必須） |
+| `model` | `OPENAI_MODEL` | モデル名は必須。`--model`、`inference.model`、`OPENAI_MODEL` の順に優先 |
 | `base_url` | `OPENAI_BASE_URL` | 既定は https://api.openai.com/v1 。末尾に /chat/completions を追加 |
 | `api_key` | `OPENAI_API_KEY` | Bearer 認証用のキー。空文字列で認証なし |
 | `additional_params` | — | API リクエストに追加する JSON オブジェクト。省略時は追加なし |
